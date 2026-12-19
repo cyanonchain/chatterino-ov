@@ -39,12 +39,14 @@ dependencies="$dependencies, libwebkit2gtk-4.1-0 (>= 2.42), libjson-glib-1.0-0, 
 echo "Building Ubuntu .deb file on '$ubuntu_release'"
 echo "Dependencies: $dependencies"
 
-if [ -f ./bin/Moltorino7 ] && [ -x ./bin/Moltorino7 ]; then
+if [ -f ./bin/ChatterinoOV ] && [ -x ./bin/ChatterinoOV ]; then
+    app_executable="ChatterinoOV"
+elif [ -f ./bin/Moltorino7 ] && [ -x ./bin/Moltorino7 ]; then
     app_executable="Moltorino7"
 elif [ -f ./bin/chatterino ] && [ -x ./bin/chatterino ]; then
     app_executable="chatterino"
 else
-    echo "ERROR: No Moltorino7 or chatterino binary file found. This script must be run in the build folder, and the app must be built first."
+    echo "ERROR: No ChatterinoOV, Moltorino7, or chatterino binary file found. This script must be run in the build folder, and the app must be built first."
     exit 1
 fi
 

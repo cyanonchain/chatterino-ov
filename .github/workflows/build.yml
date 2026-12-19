@@ -144,7 +144,7 @@ jobs:
             force-lto: true
             skip-artifact: false
           # macOS (ARM)
-          - os: macos-latest
+          - os: macos-26
             qt-version: 6.9.3
             force-lto: true
             skip-artifact: false
@@ -216,7 +216,7 @@ jobs:
         if: startsWith(matrix.os, 'windows') || startsWith(matrix.os, 'macos')
         uses: actions/cache@v5
         with:
-          key: ${{ runner.os }}-${{ runner.arch }}-conan-toolchain-v5-${{ matrix.os }}-${{ hashFiles('**/conanfile.py') }}-QT6
+          key: ${{ runner.os }}-${{ runner.arch }}-conan-toolchain-v6-${{ matrix.os }}-${{ hashFiles('**/conanfile.py') }}-QT6
           path: ~/.conan2/
 
       - name: Setup Python (Windows/macOS)
@@ -314,13 +314,11 @@ jobs:
           path: build/bin/chatterino-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.pdb.7z
 
       # MACOS
-      # Dual Homebrew (arm64 + x86_64 under Rosetta) no longer works: Homebrew's
-      # installer refuses Intel installs on Apple Silicon. Use Conan universal
-      # packages instead (same approach as upstream chatterino7).
+      # Build native Apple Silicon dependencies; libvpx cannot configure with dual architecture flags.
       - name: Install dependencies (MacOS)
         if: startsWith(matrix.os, 'macos')
         run: |
-          brew install rapidjson p7zip create-dmg tree ninja
+          brew install rapidjson p7zip create-dmg tree ninja nasm pkg-config
         shell: bash
 
       - name: Install conan dependencies (macOS)
@@ -332,7 +330,7 @@ jobs:
               -s:a compiler.cppstd=20 \
               -s:a build_type=Release \
               -c tools.cmake.cmaketoolchain:generator=Ninja \
-              -s "arch=armv8|x86_64" \
+              -s:h arch=armv8 \
               -b missing \
               -c tools.build:jobs=4 \
               --output-folder=. \
@@ -341,6 +339,15 @@ jobs:
               -o "ffmpeg/*:enable_decoders=h264,hevc,vp8,vp9,mpeg4,mjpeg,png,gif,webp"
           conan cache clean --source --build --download "*"
         shell: bash
+
+      - name: Debug Conan failure (macOS)
+        if: failure() && startsWith(matrix.os, 'macos')
+        shell: bash
+        run: |
+          find "$HOME/.conan2" -name config.log -type f | while IFS= read -r file; do
+            echo "===== $file ====="
+            tail -n 250 "$file"
+          done
 
       - name: Build (MacOS)
         if: startsWith(matrix.os, 'macos')
@@ -355,7 +362,7 @@ jobs:
               -DUSE_PRECOMPILED_HEADERS=OFF \
               -DCHATTERINO_LTO="$C2_ENABLE_LTO" \
               -DCHATTERINO_NO_AVIF_PLUGIN=On \
-              -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+              -DCMAKE_OSX_ARCHITECTURES=arm64 \
               -DFORCE_JSON_GENERATION=Off \
               -DCHATTERINO_NIGHTLY_BUILD=${{ steps.build-type.outputs.NIGHTLY_BUILD }} \
               -DMOLTORINO_VELOPACK=Off \
@@ -366,7 +373,7 @@ jobs:
       - name: Package (MacOS)
         if: startsWith(matrix.os, 'macos')
         env:
-          OUTPUT_DMG_PATH: chatterino-macos-Qt-${{ matrix.qt-version}}-universal.dmg
+          OUTPUT_DMG_PATH: chatterino-macos-Qt-${{ matrix.qt-version}}-arm64.dmg
           APP_BUNDLE_PATH: ChatterinoOV.app
         run: |
           set -ex
@@ -391,8 +398,8 @@ jobs:
         if: startsWith(matrix.os, 'macos')
         uses: actions/upload-artifact@v7
         with:
-          name: chatterino-macos-Qt-${{ matrix.qt-version }}-universal.dmg
-          path: build/chatterino-macos-Qt-${{ matrix.qt-version }}-universal.dmg
+          name: chatterino-macos-Qt-${{ matrix.qt-version }}-arm64.dmg
+          path: build/chatterino-macos-Qt-${{ matrix.qt-version }}-arm64.dmg
 
   create-release:
     needs: [build-ubuntu-docker, build]
@@ -415,8 +422,8 @@ jobs:
       - name: Rename artifacts
         run: |
           ls -l
-          # Rename the macos build to indicate that it's for macOS 13.0 users
-          mv chatterino-macos-Qt-6.9.3-universal.dmg Chatterino-macOS-13.0-universal.dmg
+          # Rename the native Apple Silicon build to indicate its deployment target
+          mv chatterino-macos-Qt-6.9.3-arm64.dmg Chatterino-macOS-13.0-arm64.dmg
           # Rename Windows ARM64 to indicate that it's not well tested
           mv chatterino-windows-arm-Qt-6.9.3.zip Experimental-ARM64-chatterino-windows-Qt-6.9.3.zip
         working-directory: release-artifacts

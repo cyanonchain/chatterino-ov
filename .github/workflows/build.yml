@@ -134,7 +134,7 @@ jobs:
       matrix:
         include:
           # Windows
-          - os: windows-latest
+          - os: windows-2022
             qt-version: 6.9.3
             force-lto: true
             skip-artifact: false
@@ -198,6 +198,7 @@ jobs:
         uses: Chatterino/msvc-dev-cmd@v2.0.5
         with:
           arch: ${{env.C2_ARCH == 'arm' && 'arm64' || 'x64' }}
+          vsversion: ${{ matrix.os == 'windows-2022' && '2022' || '' }}
 
       - name: Setup sccache (Windows)
         # sccache v0.7.4
@@ -207,15 +208,15 @@ jobs:
           variant: sccache
           # only save on on the default (master) branch
           save: ${{ github.event_name == 'push' }}
-          key: sccache-build-${{ matrix.os }}-${{ runner.arch }}-${{ matrix.qt-version }}
+          key: sccache-build-v4-${{ matrix.os }}-${{ runner.arch }}-${{ matrix.qt-version }}
           restore-keys: |
-            sccache-build-${{ matrix.os }}-${{ runner.arch }}-${{ matrix.qt-version }}
+            sccache-build-v4-${{ matrix.os }}-${{ runner.arch }}-${{ matrix.qt-version }}
 
       - name: Cache conan packages (Windows)
         if: startsWith(matrix.os, 'windows')
         uses: actions/cache@v5
         with:
-          key: ${{ runner.os }}-${{ runner.arch }}-conan-user-${{ hashFiles('**/conanfile.py') }}-QT6
+          key: ${{ runner.os }}-${{ runner.arch }}-conan-toolchain-v4-${{ matrix.os }}-${{ hashFiles('**/conanfile.py') }}-QT6
           path: ~/.conan2/
 
       - name: Setup Python (Windows)

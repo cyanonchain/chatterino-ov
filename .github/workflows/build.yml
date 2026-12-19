@@ -135,12 +135,12 @@ jobs:
         include:
           # Windows
           - os: windows-2022
-            qt-version: 6.9.3
+            qt-version: 6.12.1
             force-lto: true
             skip-artifact: false
           # Windows on ARM
           - os: windows-11-arm
-            qt-version: 6.9.3
+            qt-version: 6.12.1
             force-lto: true
             skip-artifact: false
           # macOS (ARM)
@@ -189,7 +189,7 @@ jobs:
         with:
           cache: true
           cache-key-prefix: ${{ runner.os }}-${{ runner.arch }}-QtCache-${{ matrix.qt-version }}-v3
-          modules: qtimageformats
+          modules: qtimageformats qtsvg
           version: ${{ matrix.qt-version }}
 
       # WINDOWS
@@ -245,9 +245,7 @@ jobs:
               -b missing \
               -c tools.build:jobs=4 \
               --output-folder=. \
-              -o with_openssl3=True \
-              -o "ffmpeg/*:with_libdav1d=False" \
-              -o "ffmpeg/*:enable_decoders=h264,hevc,vp8,vp9,mpeg4,mjpeg,png,gif,webp"
+              -o with_openssl3=True
           conan cache clean --source --build --download "*"
         shell: bash
 
@@ -281,17 +279,17 @@ jobs:
               -DCHATTERINO_SPELLCHECK=On `
               -DMOLTORINO_VELOPACK=Off `
               ..
-          cmake --build . --parallel 4
+          cmake --build . --target chatterino --parallel 4
 
       - name: Prepare build dir (windows)
         if: startsWith(matrix.os, 'windows')
         working-directory: build
         run: |
-          windeployqt bin/Moltorino7.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Chatterino2/ --force-openssl
-          cp bin/Moltorino7.exe Chatterino2/
+          windeployqt bin/ChatterinoOV.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Chatterino2/ --force-openssl
+          cp bin/ChatterinoOV.exe Chatterino2/
           cp -r bin/licenses Chatterino2/
           ..\.CI\deploy-crt.ps1 Chatterino2 -Architecture ${{ env.C2_ARCH == 'arm' && 'arm64' || 'x64' }}
-          7z a bin/chatterino-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.pdb.7z bin/Moltorino7.pdb
+          7z a bin/chatterino-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.pdb.7z bin/ChatterinoOV.pdb
 
       - name: Package (windows)
         if: startsWith(matrix.os, 'windows')
@@ -432,7 +430,7 @@ jobs:
           # Rename the macos build to indicate that it's for macOS 13.0 users
           mv chatterino-macos-Qt-6.9.3-universal.dmg Chatterino-macOS-13.0-universal.dmg
           # Rename Windows ARM64 to indicate that it's not well tested
-          mv chatterino-windows-arm-Qt-6.9.3.zip Experimental-ARM64-chatterino-windows-Qt-6.9.3.zip
+          mv chatterino-windows-arm-Qt-6.12.1.zip Experimental-ARM64-chatterino-windows-Qt-6.12.1.zip
         working-directory: release-artifacts
         shell: bash
 

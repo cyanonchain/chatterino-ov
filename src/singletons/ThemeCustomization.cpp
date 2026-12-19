@@ -1931,14 +1931,14 @@ std::optional<ThemeCustomizationProfile> builtInCustomizationProfile(
     {
         profile.useThemeFonts = false;
         profile.useThemeFontSizes = false;
-        profile.name = u"Moltorino"_s;
-        profile.background = QColor(u"#0f0e0d"_s);
-        profile.chatBackground = QColor(u"#131210"_s);
-        profile.surface = QColor(u"#191817"_s);
-        profile.raisedSurface = QColor(u"#22211f"_s);
-        profile.text = QColor(u"#e8e7e4"_s);
-        profile.mutedText = QColor(u"#9c9b97"_s);
-        profile.accent = QColor(u"#f3922b"_s);
+        profile.name = u"Chatterino OV"_s;
+        profile.background = QColor(u"#050303"_s);
+        profile.chatBackground = QColor(u"#0a0607"_s);
+        profile.surface = QColor(u"#14090b"_s);
+        profile.raisedSurface = QColor(u"#2a1014"_s);
+        profile.text = QColor(u"#f6eeee"_s);
+        profile.mutedText = QColor(u"#c4a0a4"_s);
+        profile.accent = QColor(u"#cc1f30"_s);
         profile.foundation = ThemeFoundation::MoltorinoPolished;
         profile.surfaceDepth = ThemeSurfaceDepth::Flat;
         profile.panelContrast = 25;
@@ -1950,8 +1950,8 @@ std::optional<ThemeCustomizationProfile> builtInCustomizationProfile(
         profile.channelBarContrast = 38;
         profile.roundChat = true;
         profile.chatCornerRadius = 8;
-        profile.chatBorderColor = QColor(u"#8b8984"_s);
-        profile.chatBorderOpacity = 18;
+        profile.chatBorderColor = QColor(u"#cc1f30"_s);
+        profile.chatBorderOpacity = 42;
         profile.alternateMessageRows = true;
         profile.alternateMessageOpacity = 14;
         profile.alternateMessageContrast = 28;

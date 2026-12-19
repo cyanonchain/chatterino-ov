@@ -29,6 +29,19 @@ std::optional<EmotePtr> ChatterinoBadges::getBadge(const UserId &id)
     return std::nullopt;
 }
 
+EmotePtr ChatterinoBadges::getBadgeByName(const QString &name)
+{
+    std::shared_lock lock(this->mutex_);
+    for (const auto &badge : this->emotes)
+    {
+        if (badge->name.string == name)
+        {
+            return badge;
+        }
+    }
+    return {};
+}
+
 EmotePtr ChatterinoBadges::getKickBadge(uint64_t kickID)
 {
     std::shared_lock lock(this->mutex_);

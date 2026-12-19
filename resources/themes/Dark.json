@@ -4,11 +4,11 @@
     "iconTheme": "light"
   },
   "colors": {
-    "accent": "#00aeef",
+    "accent": "#cc1f30",
     "messages": {
       "backgrounds": {
-        "alternate": "#222222",
-        "regular": "#191919"
+        "alternate": "#14090b",
+        "regular": "#0c0809"
       },
       "disabled": "#99191919",
       "highlightAnimationEnd": "#00e6e6e6",
@@ -17,7 +17,7 @@
       "textColors": {
         "caret": "#ffffff",
         "chatPlaceholder": "#5d5555",
-        "link": "#4286f4",
+        "link": "#e25a66",
         "regular": "#ffffff",
         "system": "#8c7f7f"
       }
@@ -32,7 +32,7 @@
       "textColors": {
         "caret": "#ffffff",
         "chatPlaceholder": "#5d5555",
-        "link": "#4286f4",
+        "link": "#e25a66",
         "regular": "#ffffff",
         "system": "#8c7f7f"
       },
@@ -44,39 +44,39 @@
       "thumbSelected": "#616161"
     },
     "splits": {
-      "background": "#191919",
-      "dropPreview": "#300094ff",
-      "dropPreviewBorder": "#0094ff",
-      "dropTargetRect": "#000094ff",
-      "dropTargetRectBorder": "#000094ff",
+      "background": "#0c0809",
+      "dropPreview": "#30cc1f30",
+      "dropPreviewBorder": "#cc1f30",
+      "dropTargetRect": "#00cc1f30",
+      "dropTargetRectBorder": "#00cc1f30",
       "header": {
-        "background": "#2e2e2e",
-        "border": "#383838",
-        "focusedBackground": "#444444",
-        "focusedBorder": "#464646",
-        "focusedText": "#84c1ff",
+        "background": "#1a0c0e",
+        "border": "#2a1215",
+        "focusedBackground": "#3a1519",
+        "focusedBorder": "#4a1a20",
+        "focusedText": "#ff8a94",
         "text": "#ffffff"
       },
       "input": {
         "searchFailText": "#ff0000",
-        "searchHighlightBackground": "#506e6eff",
-        "background": "#242424",
+        "searchHighlightBackground": "#50cc1f30",
+        "background": "#12090a",
         "backgroundPulse": "#245424",
         "text": "#ffffff"
       },
       "messageSeperator": "#3c3c3c",
-      "resizeHandle": "#700094ff",
-      "resizeHandleBackground": "#200094ff"
+      "resizeHandle": "#70cc1f30",
+      "resizeHandleBackground": "#20cc1f30"
     },
     "tabs": {
       "liveIndicator": "#ff0000",
       "rerunIndicator": "#c7c715",
-      "dividerLine": "#555555",
+      "dividerLine": "#70161e",
       "highlighted": {
         "backgrounds": {
-          "hover": "#252525",
-          "regular": "#252525",
-          "unfocused": "#252525"
+          "hover": "#160a0c",
+          "regular": "#160a0c",
+          "unfocused": "#160a0c"
         },
         "line": {
           "hover": "#ee6166",
@@ -87,9 +87,9 @@
       },
       "newMessage": {
         "backgrounds": {
-          "hover": "#252525",
-          "regular": "#252525",
-          "unfocused": "#252525"
+          "hover": "#160a0c",
+          "regular": "#160a0c",
+          "unfocused": "#160a0c"
         },
         "line": {
           "hover": "#888888",
@@ -100,33 +100,33 @@
       },
       "regular": {
         "backgrounds": {
-          "hover": "#252525",
-          "regular": "#252525",
-          "unfocused": "#252525"
+          "hover": "#160a0c",
+          "regular": "#160a0c",
+          "unfocused": "#160a0c"
         },
         "line": {
-          "hover": "#444444",
-          "regular": "#444444",
-          "unfocused": "#444444"
+          "hover": "#3a1519",
+          "regular": "#3a1519",
+          "unfocused": "#3a1519"
         },
         "text": "#aaaaaa"
       },
       "selected": {
         "backgrounds": {
-          "hover": "#555555",
-          "regular": "#555555",
-          "unfocused": "#555555"
+          "hover": "#70161e",
+          "regular": "#70161e",
+          "unfocused": "#70161e"
         },
         "line": {
-          "hover": "#00aeef",
-          "regular": "#00aeef",
-          "unfocused": "#00aeef"
+          "hover": "#cc1f30",
+          "regular": "#cc1f30",
+          "unfocused": "#cc1f30"
         },
         "text": "#ffffff"
       }
     },
     "window": {
-      "background": "#111111",
+      "background": "#050303",
       "text": "#eeeeee"
     }
   }

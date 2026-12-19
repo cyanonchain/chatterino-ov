@@ -41,6 +41,7 @@
 #include "providers/pronouns/Pronouns.hpp"
 #include "providers/repetitions/RepeatedMessageDetector.hpp"
 #include "providers/seventv/SeventvBadges.hpp"
+#include "providers/ovtv/OvtvCosmetics.hpp"
 #include "providers/seventv/SeventvEmotes.hpp"
 #include "providers/seventv/SeventvPersonalEmotes.hpp"
 #include "providers/twitch/api/Helix.hpp"
@@ -438,6 +439,12 @@ bool shouldSuppressHighlightAlert(const Channel *channel)
 
 QString stylizeUsername(const QString &username, const Message &message)
 {
+    if (const auto profile = OvtvCosmetics::instance()->findLogin(
+            message.loginName, message.userID);
+        profile && !profile->displayName.isEmpty())
+    {
+        return profile->displayName;
+    }
     const QString &localizedName = message.localizedName;
     bool hasLocalizedName = !localizedName.isEmpty();
 
@@ -3555,6 +3562,15 @@ void MessageBuilder::appendTwitchBadges(Communi::TagsRef tags,
     }
 
     auto badges = parseBadgeTag(tags);
+    // OVTV fully replaces global Twitch vanity (bits, partner, etc.) while
+    // keeping channel roles, subscriptions, and predictions.
+    if (OvtvCosmetics::instance()->findLogin(this->message().loginName,
+                                             this->message().userID))
+    {
+        std::erase_if(badges, [](const TwitchBadge &badge) {
+            return badge.vanitySlotKey() == QStringLiteral("tv");
+        });
+    }
 
     if (this->message().flags.has(MessageFlag::SharedMessage))
     {
@@ -3676,10 +3692,31 @@ void MessageBuilder::appendUserBadges(Communi::TagsRef tags,
                                       const QString &userID, bool isCurrentUser)
 {
     const auto firstVanityBadge = this->message().elements.size();
+    const auto profile = OvtvCosmetics::instance()->findLogin(
+        this->message().loginName, userID);
     this->appendTwitchBadges(tags, twitchChannel);
+    // Cosmetic replicas must never become Twitch role or subscription data.
+    if (profile)
+    {
+        for (const auto &id :
+             {profile->twitch, profile->ffz, profile->chatterino})
+        {
+            if (auto badge = ovtvBadge(id))
+            {
+                auto *element = this->emplace<BadgeElement>(
+                    badge, MessageElementFlag::BadgeVanity);
+                element->setTooltip(QStringLiteral("OVTV cosmetic: ") +
+                                    badge->tooltip.string);
+            }
+        }
+    }
 
-    this->appendChatterinoBadges(userID);
-    this->appendFfzBadges(twitchChannel, userID);
+    // An OVTV profile replaces native Chatterino / global FFZ / 7TV cosmetics.
+    if (!profile)
+    {
+        this->appendChatterinoBadges(userID);
+    }
+    this->appendFfzBadges(twitchChannel, userID, !profile.has_value());
     this->appendFfzApBadge(userID);
     this->appendBttvBadges(userID);
     this->appendBluzyrinoBadges(userID);
@@ -3849,15 +3886,20 @@ void MessageBuilder::applyVanityBadgeLayout(const QString &userID,
 }
 
 void MessageBuilder::appendFfzBadges(TwitchChannel *twitchChannel,
-                                     const QString &userID)
+                                     const QString &userID, bool includeGlobal)
 {
-    for (const auto &badge : getApp()->getFfzBadges()->getUserBadges({userID}))
+    if (includeGlobal)
     {
-        this->emplace<FfzBadgeElement>(
-            badge.emote, MessageElementFlag::BadgeFfz, badge.color);
+        for (const auto &badge :
+             getApp()->getFfzBadges()->getUserBadges({userID}))
+        {
+            this->emplace<FfzBadgeElement>(
+                badge.emote, MessageElementFlag::BadgeFfz, badge.color);
 
-        /// e.g. "frankerfacez:subwoofer"
-        this->message().externalBadges.emplace_back(badge.emote->name.string);
+            /// e.g. "frankerfacez:subwoofer"
+            this->message().externalBadges.emplace_back(
+                badge.emote->name.string);
+        }
     }
 
     if (twitchChannel == nullptr)
@@ -3865,6 +3907,7 @@ void MessageBuilder::appendFfzBadges(TwitchChannel *twitchChannel,
         return;
     }
 
+    // Channel-specific FFZ badges are not part of the OVTV replacement set.
     for (const auto &badge : twitchChannel->ffzChannelBadges(userID))
     {
         this->emplace<FfzBadgeElement>(
@@ -3976,6 +4019,22 @@ void MessageBuilder::appendBadgeHQBadges(const QString &userID)
 
 void MessageBuilder::appendSeventvBadges(const QString &userID)
 {
+    if (const auto profile =
+            OvtvCosmetics::instance()->findLogin(this->message().loginName, userID))
+    {
+        if (profile->badge.isEmpty())
+        {
+            return;
+        }
+        if (auto badge =
+                getApp()->getSeventvBadges()->getBadgeByID(profile->badge))
+        {
+            this->emplace<BadgeElement>(*badge,
+                                        MessageElementFlag::BadgeSevenTV);
+            this->message().externalBadges.emplace_back((*badge)->name.string);
+        }
+        return;
+    }
     if (auto badge = getApp()->getSeventvBadges()->getBadge({userID}))
     {
         this->emplace<BadgeElement>(*badge, MessageElementFlag::BadgeSevenTV);

@@ -8,14 +8,14 @@
     <content_rating type="oars-1.0">
         <content_attribute id="social-chat">intense</content_attribute>
     </content_rating>
-    <name>Moltorino</name>
+    <name>Chatterino OV</name>
     <developer_name>MoltoBenne</developer_name>
     <summary>
         Chat client for twitch.tv
     </summary>
     <description>
         <p>
-            Moltorino is a chat client for Twitch.tv.
+            Chatterino OV is a chat client for Twitch.tv.
         </p>
     </description>
     <screenshots>
@@ -31,7 +31,7 @@
     <url type="bugtracker">https://github.com/MoltoBenne/Moltorino/issues</url>
     <url type="donation">https://github.com/MoltoBenne/Moltorino</url>
     <provides>
-        <binary>Moltorino7</binary>
+        <binary>ChatterinoOV</binary>
     </provides>
     <releases>
         <release version="7.5.5" date="2026-04-13">

@@ -39,6 +39,7 @@
 #include "providers/moltorino/MoltorinoAuth.hpp"
 #include "providers/moltorino/MoltorinoSupporterBadges.hpp"
 #include "providers/pronouns/Pronouns.hpp"
+#include "providers/ovtv/OvtvCosmetics.hpp"
 #include "providers/seventv/SeventvBadges.hpp"
 #include "providers/seventv/SeventvPaints.hpp"
 #include "providers/tiktok/TikTokAccount.hpp"
@@ -6942,27 +6943,42 @@ void UserInfoPopup::refreshIdentityBadges()
                         appendTwitchBadge(badge, sourceName);
                     }
                 }
-                for (const auto &badge : identityMessage->twitchBadges)
-                {
-                    appendTwitchBadge(badge, {});
-                }
-
                 const auto userID =
                     !this->userId_.isEmpty() ? this->userId_
                                              : identityMessage->userID;
+                const auto ovtvProfile =
+                    OvtvCosmetics::instance()->findLogin(this->userName_,
+                                                         userID);
+                for (const auto &badge : identityMessage->twitchBadges)
+                {
+                    // OVTV replaces global Twitch vanity; keep roles/subs.
+                    if (ovtvProfile &&
+                        badge.vanitySlotKey() == QStringLiteral("tv"))
+                    {
+                        continue;
+                    }
+                    appendTwitchBadge(badge, {});
+                }
+
                 if (!userID.isEmpty())
                 {
-                    if (const auto badge =
-                            getApp()->getChatterinoBadges()->getBadge({userID}))
+                    if (!ovtvProfile)
                     {
-                        appendBadge(*badge,
-                                    MessageElementFlag::BadgeChatterino);
-                    }
-                    for (const auto &badge :
-                         getApp()->getFfzBadges()->getUserBadges({userID}))
-                    {
-                        appendBadge(badge.emote, MessageElementFlag::BadgeFfz,
-                                    {}, badge.color);
+                        if (const auto badge =
+                                getApp()
+                                    ->getChatterinoBadges()
+                                    ->getBadge({userID}))
+                        {
+                            appendBadge(*badge,
+                                        MessageElementFlag::BadgeChatterino);
+                        }
+                        for (const auto &badge :
+                             getApp()->getFfzBadges()->getUserBadges({userID}))
+                        {
+                            appendBadge(badge.emote,
+                                        MessageElementFlag::BadgeFfz, {},
+                                        badge.color);
+                        }
                     }
                     for (const auto &badge :
                          twitchChannel->ffzChannelBadges(userID))
@@ -7031,8 +7047,27 @@ void UserInfoPopup::refreshIdentityBadges()
                             break;
                         }
                     }
-                    if (const auto badge =
-                            getApp()->getSeventvBadges()->getBadge({userID}))
+                    if (ovtvProfile)
+                    {
+                        for (const auto &id :
+                             {ovtvProfile->twitch, ovtvProfile->ffz,
+                              ovtvProfile->chatterino, ovtvProfile->badge})
+                        {
+                            if (auto badge = ovtvBadge(id))
+                            {
+                                appendBadge(
+                                    badge,
+                                    id == ovtvProfile->badge
+                                        ? MessageElementFlag::BadgeSevenTV
+                                        : MessageElementFlag::BadgeVanity,
+                                    QStringLiteral("OVTV cosmetic: ") +
+                                        badge->tooltip.string);
+                            }
+                        }
+                    }
+                    else if (const auto badge =
+                                 getApp()->getSeventvBadges()->getBadge(
+                                     {userID}))
                     {
                         appendBadge(*badge, MessageElementFlag::BadgeSevenTV);
                     }

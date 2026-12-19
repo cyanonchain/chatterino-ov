@@ -117,6 +117,7 @@ struct GqlVanityState {
     QVector<GqlVanityBadge> globalBadges;
     std::optional<GqlVanityBadge> selectedGlobalBadge;
     QVector<GqlVanityBadge> channelBadges;
+    QVector<GqlVanityBadge> accountBadges;
     std::optional<GqlVanityBadge> selectedChannelBadge;
 };
 

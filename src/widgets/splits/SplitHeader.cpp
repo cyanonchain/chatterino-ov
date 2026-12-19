@@ -26,6 +26,7 @@
 #include "providers/twitch/ChannelManagement.hpp"
 #include "providers/twitch/TwitchAccount.hpp"
 #include "providers/twitch/TwitchChannel.hpp"
+#include "widgets/dialogs/StreamPreviewWindow.hpp"
 #include "providers/twitch/TwitchIrcServer.hpp"
 #include "providers/twitch/TwitchUser.hpp"
 #include "providers/twitch/TwitchUsers.hpp"
@@ -684,6 +685,16 @@ void SplitHeader::initializeLayout()
     this->recordingButton_->setAccessibleName("Record tab");
     this->recordingButton_->hide();
 
+    this->previewButton_ = new SvgButton(
+        {
+            .dark = ":/buttons/preview-darkMode.svg",
+            .light = ":/buttons/preview-lightMode.svg",
+        },
+        this, {4, 4});
+    this->previewButton_->setToolTip("Preview");
+    this->previewButton_->setAccessibleName("Preview");
+    this->previewButton_->hide();
+
     this->chattersButton_ = new SvgButton(
         {
             .dark = ":/buttons/chatters-darkMode.svg",
@@ -748,6 +759,7 @@ void SplitHeader::initializeLayout()
         this->recordingButton_,
         // chatter list
         this->chattersButton_,
+        this->previewButton_,
         // dropdown
         this->dropdownButton_,
         // add split
@@ -836,6 +848,12 @@ void SplitHeader::initializeLayout()
             }
         });
 
+    QObject::connect(this->previewButton_, &Button::leftClicked, this,
+                     [this]() {
+                         this->split_->toggleInlineStreamPreview();
+                         this->updateIcons();
+                     });
+
     QObject::connect(this->chattersButton_, &Button::leftClicked, this,
                      [this]() {
                          this->split_->openChatterList();
@@ -881,6 +899,14 @@ std::unique_ptr<QMenu> SplitHeader::createMainMenu()
     const auto &h = getApp()->getHotkeys();
     auto menu = std::make_unique<QMenu>();
     menu->setToolTipsVisible(true);
+    if (auto *twitchChannel =
+            dynamic_cast<TwitchChannel *>(this->split_->getSelectedChannel().get()))
+    {
+        const auto login = twitchChannel->getName();
+        menu->addAction(QStringLiteral("Preview"), this, [login] {
+            StreamPreviewWindow::open(login);
+        });
+    }
     if (auto *recordings = getApp()->getChatRecordings())
     {
         auto *tab = recordingTabFor(this->split_);
@@ -1637,6 +1663,7 @@ void SplitHeader::scaleChangedEvent(float scale)
     this->manageChannelButton_->setFixedWidth(w);
     this->moderationButton_->setFixedWidth(w);
     this->recordingButton_->setFixedWidth(w);
+    this->previewButton_->setFixedWidth(w);
     this->chattersButton_->setFixedWidth(w);
     this->sharedChatButton_->setMaximumWidth(int(104 * scale));
 
@@ -2379,6 +2406,20 @@ void SplitHeader::updateIcons()
             this->moderationButton_->hide();
         }
 
+        if (auto *twitchChannel = dynamic_cast<TwitchChannel *>(channel.get());
+            twitchChannel != nullptr && !twitchChannel->isEmpty())
+        {
+            const auto open = this->split_->hasInlineStreamPreview();
+            this->previewButton_->setToolTip(open ? QStringLiteral("Close preview")
+                                                  : QStringLiteral("Preview"));
+            this->previewButton_->setAccessibleName(this->previewButton_->toolTip());
+            this->previewButton_->show();
+        }
+        else
+        {
+            this->previewButton_->hide();
+        }
+
         if (canShowChatterList(this->split_->getChannel()))
         {
             this->chattersButton_->show();
@@ -2393,6 +2434,7 @@ void SplitHeader::updateIcons()
         this->followButton_->hide();
         this->manageChannelButton_->hide();
         this->moderationButton_->hide();
+        this->previewButton_->hide();
         this->chattersButton_->hide();
     }
 }

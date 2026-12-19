@@ -148,3 +148,11 @@ aqtinstall.log
 /build_*/
 /cmake-build-*/
 /out/
+
+# Local OVTV API server material. Not part of the desktop client.
+/_extract_ovtv/
+/tools/ovtv-api-patched/
+/tools/ovtv-api-patched.zip
+/tools/ovtv-api-desktop.patch
+*.sqlite
+*.sqlite3

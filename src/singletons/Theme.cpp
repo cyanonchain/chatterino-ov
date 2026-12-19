@@ -322,7 +322,7 @@ const std::vector<ThemeDescriptor> Theme::builtInThemes{
     {
         .key = "Moltorino Midnight",
         .path = "builtin:moltorino-midnight",
-        .name = "Moltorino",
+        .name = "Chatterino OV",
     },
     {
         .key = "Sakura Dream",

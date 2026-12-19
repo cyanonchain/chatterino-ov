@@ -2146,8 +2146,13 @@ query ChatSettings_Badges($channelLogin: String!) {
             state.currentUserDisplayName =
                 currentUser.value("displayName").toString();
             state.channelId = channelId;
-            state.globalBadges = vanityBadgesFromArray(
+            const auto globalAvailable = vanityBadgesFromArray(
                 currentUser.value("availableBadges").toArray());
+            const auto channelAvailable = vanityBadgesFromArray(
+                channelSelf.value("availableBadges").toArray());
+            state.accountBadges = globalAvailable;
+            state.accountBadges += channelAvailable;
+            state.globalBadges = globalAvailable;
             state.globalBadges.erase(
                 std::remove_if(state.globalBadges.begin(),
                                state.globalBadges.end(),
@@ -2179,8 +2184,7 @@ query ChatSettings_Badges($channelLogin: String!) {
                 }
             }
 
-            state.channelBadges = vanityBadgesFromArray(
-                channelSelf.value("availableBadges").toArray());
+            state.channelBadges = channelAvailable;
             state.channelBadges.erase(
                 std::remove_if(state.channelBadges.begin(),
                                state.channelBadges.end(),

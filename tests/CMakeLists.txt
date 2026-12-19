@@ -71,6 +71,8 @@ set(test_SOURCES
     )
 
 add_executable(${PROJECT_NAME} ${test_SOURCES})
+set_source_files_properties(src/Updates.cpp PROPERTIES
+    COMPILE_DEFINITIONS "MOLTORINO_VERSION=\"${CMAKE_PROJECT_VERSION}\"")
 
 if(CHATTERINO_SANITIZER_SUPPORT)
     add_sanitizers(${PROJECT_NAME})
@@ -126,4 +128,5 @@ if (CHATTERINO_STATIC_QT_BUILD)
     )
 endif ()
 
-gtest_discover_tests(${PROJECT_NAME})
+# MSVC release builds map __FILE__ to paths relative to the source root.
+gtest_discover_tests(${PROJECT_NAME} WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

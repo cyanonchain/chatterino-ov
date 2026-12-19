@@ -4,7 +4,7 @@
     "iconTheme": "light"
   },
   "colors": {
-    "accent": "#00aeef",
+    "accent": "#cc1f30",
     "messages": {
       "backgrounds": {
         "alternate": "#0a0a0a",
@@ -17,7 +17,7 @@
       "textColors": {
         "caret": "#ffffff",
         "chatPlaceholder": "#5d5555",
-        "link": "#4286f4",
+        "link": "#e25a66",
         "regular": "#ffffff",
         "system": "#8c7f7f"
       }
@@ -32,7 +32,7 @@
       "textColors": {
         "caret": "#ffffff",
         "chatPlaceholder": "#5d5555",
-        "link": "#4286f4",
+        "link": "#e25a66",
         "regular": "#ffffff",
         "system": "#8c7f7f"
       },
@@ -45,33 +45,33 @@
     },
     "splits": {
       "background": "#000000",
-      "dropPreview": "#300094ff",
-      "dropPreviewBorder": "#0094ff",
-      "dropTargetRect": "#000094ff",
-      "dropTargetRectBorder": "#000094ff",
+      "dropPreview": "#30cc1f30",
+      "dropPreviewBorder": "#cc1f30",
+      "dropTargetRect": "#00cc1f30",
+      "dropTargetRectBorder": "#00cc1f30",
       "header": {
         "background": "#050505",
         "border": "#121212",
         "focusedBackground": "#1a1a1a",
         "focusedBorder": "#1c1c1c",
-        "focusedText": "#84c1ff",
+        "focusedText": "#ff8a94",
         "text": "#ffffff"
       },
       "input": {
         "searchFailText": "#ff0000",
-        "searchHighlightBackground": "#506e6eff",
+        "searchHighlightBackground": "#50cc1f30",
         "background": "#080808",
         "backgroundPulse": "#083808",
         "text": "#ffffff"
       },
       "messageSeperator": "#3c3c3c",
-      "resizeHandle": "#700094ff",
-      "resizeHandleBackground": "#200094ff"
+      "resizeHandle": "#70cc1f30",
+      "resizeHandleBackground": "#20cc1f30"
     },
     "tabs": {
       "liveIndicator": "#ff0000",
       "rerunIndicator": "#c7c715",
-      "dividerLine": "#555555",
+      "dividerLine": "#70161e",
       "highlighted": {
         "backgrounds": {
           "hover": "#0b0b0b",
@@ -105,9 +105,9 @@
           "unfocused": "#0b0b0b"
         },
         "line": {
-          "hover": "#444444",
-          "regular": "#444444",
-          "unfocused": "#444444"
+          "hover": "#3a1519",
+          "regular": "#3a1519",
+          "unfocused": "#3a1519"
         },
         "text": "#aaaaaa"
       },
@@ -118,9 +118,9 @@
           "unfocused": "#333333"
         },
         "line": {
-          "hover": "#00aeef",
-          "regular": "#00aeef",
-          "unfocused": "#00aeef"
+          "hover": "#cc1f30",
+          "regular": "#cc1f30",
+          "unfocused": "#cc1f30"
         },
         "text": "#ffffff"
       }

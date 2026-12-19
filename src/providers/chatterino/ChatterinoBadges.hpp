@@ -25,6 +25,7 @@ public:
     IChatterinoBadges &operator=(IChatterinoBadges &&) = delete;
 
     virtual std::optional<EmotePtr> getBadge(const UserId &id) = 0;
+    virtual EmotePtr getBadgeByName(const QString &) { return {}; }
     virtual EmotePtr getKickBadge(uint64_t kickID) = 0;
     virtual void setKickMapping(const QString &twitchID, uint64_t kickID) = 0;
 };
@@ -36,6 +37,7 @@ public:
     ChatterinoBadges();
 
     std::optional<EmotePtr> getBadge(const UserId &id) override;
+    EmotePtr getBadgeByName(const QString &name) override;
     EmotePtr getKickBadge(uint64_t kickID) override;
     void setKickMapping(const QString &twitchID, uint64_t kickID) override;
 

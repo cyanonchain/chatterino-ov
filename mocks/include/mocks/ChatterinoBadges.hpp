@@ -9,6 +9,15 @@ namespace chatterino::mock {
 class ChatterinoBadges : public IChatterinoBadges
 {
 public:
+    EmotePtr getKickBadge(uint64_t) override
+    {
+        return {};
+    }
+
+    void setKickMapping(const QString &, uint64_t) override
+    {
+    }
+
     std::optional<EmotePtr> getBadge(const UserId &id) override
     {
         auto it = this->users.find(id);

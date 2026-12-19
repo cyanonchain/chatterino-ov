@@ -1,4 +1,5 @@
 #include "providers/seventv/SeventvPaints.hpp"
+#include "providers/ovtv/OvtvCosmetics.hpp"
 
 #include "Application.hpp"
 #include "common/network/NetworkRequest.hpp"
@@ -197,6 +198,16 @@ SeventvPaints::SeventvPaints() = default;
 std::shared_ptr<Paint> SeventvPaints::getPaint(const QString &userName,
                                                bool kick) const
 {
+    // An OVTV profile replaces the 7TV assignment, including a blank paint.
+    if (!kick)
+    {
+        if (const auto profile =
+                OvtvCosmetics::instance()->findLogin(userName))
+        {
+            return profile->paint.isEmpty() ? nullptr
+                                            : this->getPaintByID(profile->paint);
+        }
+    }
     std::shared_lock lock(this->mutex_);
 
     const auto &assignments =
@@ -987,7 +998,10 @@ void SeventvPaints::notifyPaintChanged(
             {
                 this->paintChanged.invoke(username, isKick);
             }
-            getApp()->getWindows()->invalidateChannelViewBuffers();
+            if (auto *windows = getApp()->getWindows())
+            {
+                windows->invalidateChannelViewBuffers();
+            }
         },
         &this->lifetimeGuard_);
 }

@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/ovtv">
+        <file>catalog.json</file>
+    </qresource>
+</RCC>

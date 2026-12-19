@@ -124,10 +124,37 @@ public:
 
     MOCK_METHOD(
         void, updateChannel,
-        (QString broadcasterId, QString gameId, QString language, QString title,
+        (QString broadcasterId, const HelixChannelUpdate &update,
          std::function<void(NetworkResult)> successCallback,
          (FailureCallback<HelixUpdateChannelError, QString> failureCallback)),
         (override));
+
+    MOCK_METHOD(void, getChannelFollowDate,
+                (QString, QString, QString, QString, const QObject *,
+                 ResultCallback<QDateTime>, HelixFailureCallback),
+                (override));
+    MOCK_METHOD(void, pinChatMessage,
+                (const QString &, const QString &, const QString &,
+                 std::optional<std::chrono::seconds>, ResultCallback<>,
+                 (FailureCallback<HelixPinMessageError, QString>)),
+                (override));
+    MOCK_METHOD(void, updatePinnedChatMessage,
+                (const QString &, const QString &, const QString &,
+                 std::optional<std::chrono::seconds>, ResultCallback<>,
+                 (FailureCallback<HelixPinMessageError, QString>)),
+                (override));
+    MOCK_METHOD(void, unpinChatMessage,
+                (const QString &, const QString &, const QString &,
+                 ResultCallback<>, (FailureCallback<HelixPinMessageError, QString>)),
+                (override));
+    MOCK_METHOD(void, getSharedChatSession,
+                (QString, ResultCallback<HelixSharedChatSession>,
+                 (FailureCallback<HelixGetSharedChatSessionError, QString>)),
+                (override));
+    MOCK_METHOD(void, getModeratedChannels,
+                (QString, ResultCallback<QSet<QString>>, FailureCallback<QString>,
+                 CancellationToken &&),
+                (override));
 
     MOCK_METHOD(void, manageAutoModMessages,
                 (QString userID, QString msgID, QString action,

@@ -137,6 +137,8 @@ MessagePtr build(TwitchChannel &channel, const Line &line)
         ->setLink({Link::JumpToChannel, channel.getName()});
     builder.emplace<TimestampElement>(time);
     // Same badges and name paint as in chat, so the /vanity setup carries over
+    builder->loginName = user.login;
+    builder->userID = user.id;
     builder.appendUserBadges(tags, &channel, user.id, isCurrentUser);
     builder.appendUsernameElement(user.login, user.displayName, userColor);
     // Twitch's own sub texts already end in a period or exclamation mark

@@ -12,6 +12,7 @@
 #include "lib/Snapshot.hpp"
 #include "messages/Emote.hpp"
 #include "messages/Message.hpp"
+#include "messages/MessageElement.hpp"
 #include "mocks/BaseApplication.hpp"
 #include "mocks/ChatterinoBadges.hpp"
 #include "mocks/DisabledStreamerMode.hpp"
@@ -22,10 +23,13 @@
 #include "mocks/UserData.hpp"
 #include "providers/bttv/BttvBadges.hpp"
 #include "providers/ffz/FfzBadges.hpp"
+#include "providers/ovtv/OvtvCosmetics.hpp"
 #include "providers/seventv/SeventvBadges.hpp"
+#include "providers/seventv/SeventvPaints.hpp"
 #include "providers/seventv/SeventvPersonalEmotes.hpp"
 #include "providers/twitch/api/Helix.hpp"
 #include "providers/twitch/ChannelPointReward.hpp"
+#include "providers/twitch/PubSubManager.hpp"
 #include "providers/twitch/TwitchAccount.hpp"
 #include "providers/twitch/TwitchBadge.hpp"
 #include "providers/twitch/TwitchBadges.hpp"
@@ -33,8 +37,11 @@
 #include "Test.hpp"
 #include "util/IrcHelpers.hpp"
 #include "util/VectorMessageSink.hpp"
+#include "widgets/dialogs/OvtvPage.hpp"
 
 #include <IrcConnection>
+#include <QComboBox>
+#include <QCompleter>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -69,12 +76,14 @@ class MockApplication : public mock::BaseApplication
 public:
     MockApplication()
         : highlights(this->settings, &this->accounts)
+        , pubSub(QStringLiteral("wss://127.0.0.1:9050"))
     {
     }
 
     MockApplication(const QString &settingsData)
         : mock::BaseApplication(settingsData)
         , highlights(this->settings, &this->accounts)
+        , pubSub(QStringLiteral("wss://127.0.0.1:9050"))
     {
     }
 
@@ -153,6 +162,11 @@ public:
         return &this->twitchBadges;
     }
 
+    PubSub *getTwitchPubSub() override
+    {
+        return &this->pubSub;
+    }
+
     ILinkResolver *getLinkResolver() override
     {
         return &this->linkResolver;
@@ -178,6 +192,7 @@ public:
     FfzEmotes ffzEmotes;
     SeventvEmotes seventvEmotes;
     TwitchBadges twitchBadges;
+    PubSub pubSub;
     mock::EmptyLinkResolver linkResolver;
     NullBackend sound;
 };
@@ -468,6 +483,11 @@ QT_WARNING_POP
 class TestIrcMessageHandlerP : public ::testing::TestWithParam<QString>
 {
 public:
+    static void setRoomId(TwitchChannel &channel, const QString &id)
+    {
+        channel.setRoomId(id);
+    }
+
     void SetUp() override
     {
         auto param = TestIrcMessageHandlerP::GetParam();
@@ -659,11 +679,103 @@ TEST(TestIrcMessageHandlerP, Integrity)
     ASSERT_FALSE(UPDATE_SNAPSHOTS);  // make sure fixtures are actually tested
 }
 
+TEST(Ovtv, TwitchIdentityBadgesAndReset)
+{
+    MockApplication app;
+    app.getTwitchBadges()->loadLocalBadges();
+    getSettings()->enableSelfMessageHighlight.setValue(false);
+    getSettings()->enableSelfHighlight.setValue(false);
+    auto channel = std::make_shared<TwitchChannel>("pajlada");
+    TestIrcMessageHandlerP::setRoomId(*channel, "11148817");
+    VectorMessageSink sink;
+    auto *provider = OvtvCosmetics::instance();
+    const auto cleanup = qScopeGuard([provider] {
+        provider->apply(R"({"profiles":[]})", {});
+    });
+    provider->apply(R"({"profiles":[{"uid":"123456","login":"tester",
+        "displayName":"Moon","paints":"01FV8Q51VR000BRBEDNCDBP3DK",
+        "twitch":"twitch:bits/100","badges":null}]})", "1");
+    provider->apply("invalid response", "2");
+    const auto profile = provider->findLogin("TESTER", "123456");
+    ASSERT_TRUE(profile);
+    EXPECT_FALSE(provider->findLogin("tester", "999"));
+    EXPECT_TRUE(profile->cosmetics()["badges"].isNull());
+    EXPECT_EQ(profile->cosmetics()["twitch"].toString(), "twitch:bits/100");
+    EXPECT_FALSE(profile->cosmetics().contains("uid"));
+    SeventvPaints paints;
+    // OVTV paint IDs replace 7TV assignments even before the paint definition
+    // is loaded, and Kick paints stay independent of OVTV profiles.
+    EXPECT_EQ(paints.getPaint("tester", false), nullptr);
+    EXPECT_EQ(paints.getPaint("tester", true), nullptr);
+
+    const QByteArray raw =
+        "@room-id=11148817;user-id=123456;display-name=Tester;"
+        "badges=moderator/1,subscriber/24,vip/1;badge-info=subscriber/27 "
+        ":tester!tester@tester.tmi.twitch.tv PRIVMSG #pajlada :hello";
+    auto *irc = Communi::IrcMessage::fromData(raw, nullptr);
+    ASSERT_NE(irc, nullptr);
+    IrcMessageHandler::parseMessageInto(irc, sink, channel.get());
+    delete irc;
+    ASSERT_FALSE(sink.messages().empty());
+    const auto message = sink.messages().back();
+    ASSERT_NE(message, nullptr);
+    EXPECT_EQ(message->loginName, "tester");
+    EXPECT_TRUE(message->searchText.contains("Moon"));
+    EXPECT_EQ(message->twitchBadges.size(), 3);
+    EXPECT_TRUE(std::ranges::any_of(message->twitchBadges, [](const auto &b) {
+        return b.key_ == "moderator";
+    }));
+    EXPECT_TRUE(std::ranges::any_of(message->twitchBadges, [](const auto &b) {
+        return b.key_ == "subscriber";
+    }));
+    EXPECT_TRUE(std::ranges::any_of(message->twitchBadges, [](const auto &b) {
+        return b.key_ == "vip";
+    }));
+    EXPECT_TRUE(std::ranges::any_of(
+        message->elements, [](const auto &element) {
+            if (!element->getFlags().has(MessageElementFlag::Username) ||
+                element->getLink().value != "tester")
+            {
+                return false;
+            }
+            const auto *text = dynamic_cast<const TextElement *>(element.get());
+            return text != nullptr &&
+                   text->words().join(u' ').startsWith(u"Moon"_s);
+        }));
+    EXPECT_TRUE(std::ranges::any_of(message->elements, [](const auto &element) {
+        return element->getFlags().has(MessageElementFlag::BadgeVanity);
+    }));
+    provider->apply(R"({"profiles":[]})", "3");
+    EXPECT_FALSE(provider->findLogin("tester"));
+    EXPECT_EQ(paints.getPaint("tester", false), nullptr);
+}
+
+TEST(Ovtv, VanitySearchAndPreview)
+{
+    MockApplication app;
+    OvtvPage page(nullptr);
+    const auto choices = page.findChildren<QComboBox *>();
+    ASSERT_EQ(choices.size(), 5);
+    auto *paints = choices.at(0);
+    auto *badges = choices.at(1);
+    EXPECT_GT(paints->count(), 1000);
+    EXPECT_GT(badges->count(), 150);
+    EXPECT_EQ(paints->completer()->filterMode(), Qt::MatchContains);
+    EXPECT_EQ(badges->completer()->filterMode(), Qt::MatchContains);
+    int updates = 0;
+    QObject::connect(&page, &OvtvPage::previewChanged, [&updates] { ++updates; });
+    choices.at(2)->setCurrentIndex(1);
+    EXPECT_EQ(page.selection().twitch, choices.at(2)->currentData().toString());
+    choices.at(2)->setCurrentIndex(0);
+    EXPECT_TRUE(page.selection().twitch.isEmpty());
+    EXPECT_GE(updates, 2);
+}
+
 TEST(IrcMessageHandler, DuplicateChannelPointRewardIrcMessageIgnored)
 {
     MockApplication app;
     auto channel = std::make_shared<TwitchChannel>("pajlada");
-    channel->setRoomId("11148817");
+    TestIrcMessageHandlerP::setRoomId(*channel, "11148817");
 
     const auto rewardRedemption = QJsonObject{{
         {u"channel_id"_s, u"11148817"_s},

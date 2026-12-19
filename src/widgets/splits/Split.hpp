@@ -36,6 +36,7 @@ class SplitContainer;
 class SplitOverlay;
 class SelectChannelDialog;
 class OverlayWindow;
+class StreamPreviewWidget;
 class TwitchChannel;
 
 // Each ChatWidget consists of three sub-elements that handle their own part of
@@ -217,6 +218,8 @@ private:
     bool primingBannerState_{false};
 
     QVBoxLayout *const vbox_;
+    StreamPreviewWidget *streamPreview_{};
+    int streamPreviewHeight_{0};
     SplitHeader *header_{};
     PinnedMessageBanner *pinnedBanner_{};
     PredictionBanner *predictionBanner_{};
@@ -274,6 +277,9 @@ public Q_SLOTS:
     void openChatterList();
     void openSubPage();
     void reconnect();
+    void toggleInlineStreamPreview();
+    bool hasInlineStreamPreview() const;
+    void closeInlineStreamPreview();
 };
 
 }  // namespace chatterino

@@ -45,6 +45,7 @@ std::vector<TwitchBadge> withSelectedTwitchVanityBadge(
 }
 
 class Button;
+class OvtvPage;
 class SvgButton;
 class TwitchChannel;
 class VanityChoiceGrid;
@@ -124,6 +125,7 @@ private:
     void retryLayoutSync();
     void resetLayoutToDefault();
     void loadSevenTVState(bool connecting = false, bool forceRefresh = false);
+    void syncOvtvOwnership();
     void connectSevenTV();
     void disconnectSevenTV();
     void populateCurrentTab();
@@ -189,6 +191,8 @@ private:
     QWidget *colorPage_{};
     QWidget *paintPage_{};
     QWidget *globalBadgePage_{};
+    OvtvPage *ovtvPage_{};
+    QTimer *ovtvRetry_{};
     QWidget *channelBadgePage_{};
     QWidget *sevenTVBadgePage_{};
     QWidget *moltorinoBadgePage_{};

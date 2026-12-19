@@ -46,7 +46,8 @@ void SeventvBadges::loadBadgeByID(const QString &id)
 void SeventvBadges::loadPendingBadges()
 {
     this->pendingBadges_.removeIf([this](const auto &id) {
-        return this->getBadgeByID(id).has_value() || !this->isBadgeAssigned(id);
+        // OVTV profiles and previews also request unassigned badges.
+        return this->getBadgeByID(id).has_value();
     });
     if (this->loading_ || this->pendingBadges_.isEmpty())
     {

@@ -171,6 +171,47 @@ void ExternalToolsPage::initLayout(GeneralPageView &layout)
     auto &s = *getSettings();
 
     {
+        layout.addTitle("Live preview");
+        layout.addDescription(
+            "Twitch embed is the default and opens immediately. Streamlink "
+            "plays the direct stream and uses one playlist proxy at a time.");
+
+        SettingWidget::dropdown(
+            "Player", s.previewPlayer,
+            {
+                {QStringLiteral("Twitch embed"), QStringLiteral("embed")},
+                {QStringLiteral("Streamlink"), QStringLiteral("streamlink")},
+            })
+            ->addTo(layout);
+
+        SettingWidget::dropdown(
+            "Playlist proxy", s.previewProxy,
+            {
+                {QStringLiteral("None"), QStringLiteral("none")},
+                {QStringLiteral("Firefox (TTV LOL PRO)"),
+                 QStringLiteral("firefox")},
+                {QStringLiteral("Chromium (TTV LOL PRO)"),
+                 QStringLiteral("chromium")},
+                {QStringLiteral("North America"), QStringLiteral("na")},
+                {QStringLiteral("Europe"), QStringLiteral("eu")},
+                {QStringLiteral("Europe 2"), QStringLiteral("eu2")},
+                {QStringLiteral("Europe 4"), QStringLiteral("eu4")},
+                {QStringLiteral("Europe 5"), QStringLiteral("eu5")},
+                {QStringLiteral("Asia"), QStringLiteral("as")},
+                {QStringLiteral("South America"), QStringLiteral("sa")},
+                {QStringLiteral("Luminous Asia"),
+                 QStringLiteral("luminous-as")},
+                {QStringLiteral("Custom (Additional options)"),
+                 QStringLiteral("custom")},
+            })
+            ->setTooltip(
+                "Used when the player is Streamlink. One proxy is tried, then "
+                "Twitch. Custom uses Additional options below.")
+            ->conditionallyEnabledBy(s.previewPlayer, QStringLiteral("streamlink"))
+            ->addTo(layout);
+    }
+
+    {
         auto *form = new QFormLayout;
         layout.addTitle("Streamlink");
         layout.addDescription("Streamlink is a command-line utility that pipes "
@@ -211,6 +252,16 @@ void ExternalToolsPage::initLayout(GeneralPageView &layout)
 
         SettingWidget::lineEdit("Additional options", s.streamlinkOpts, "")
             ->addTo(layout, form);
+
+        layout.addDescription(
+            "Windows builds ship a portable Streamlink plus the "
+            "streamlink-ttvlol Twitch plugin under "
+            "<code>support/streamlink</code>. Live preview uses it only when "
+            "Player is set to Streamlink. Choose one playlist proxy above, or "
+            "set Playlist proxy to Custom and put a "
+            "<code>--twitch-proxy-playlist=...</code> list in Additional "
+            "options. A long list is tried one server at a time, so the "
+            "preview stays on the loading message until one answers.");
     }
 
     {

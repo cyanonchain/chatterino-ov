@@ -427,6 +427,9 @@ public:
     QStringSetting sevenTVVanityLogin = {"/moltorino/vanity/sevenTVLogin", ""};
     QStringSetting sevenTVVanityTokenExpiry = {
         "/moltorino/vanity/sevenTVTokenExpiry", ""};
+    QStringSetting ovtvSessionKey = {"/moltorino/vanity/ovtvSessionKey", ""};
+    QStringSetting ovtvSessionUserId = {"/moltorino/vanity/ovtvSessionUserId",
+                                        ""};
     QStringSetting localVanityLayouts = {"/moltorino/vanity/localBadgeLayouts",
                                          ""};
     BoolSetting animateSevenTVBadges = {"/appearance/badges/animateSeventv",
@@ -888,7 +891,14 @@ public:
         "/external/streamlink/quality",
         StreamLinkPreferredQuality::Choose,
     };
-    QStringSetting streamlinkOpts = {"/external/streamlink/options", ""};
+    QStringSetting streamlinkOpts = {
+        "/external/streamlink/options",
+        "",
+    };
+    // "embed" or "streamlink". Twitch embed is the default.
+    QStringSetting previewPlayer = {"/external/preview/player", "embed"};
+    // One playlist proxy for Streamlink previews. "none" talks to Twitch directly.
+    QStringSetting previewProxy = {"/external/preview/proxy", "none"};
 
     // Custom URI Scheme
     QStringSetting customURIScheme = {"/external/urischeme"};

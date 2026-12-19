@@ -610,6 +610,9 @@ set(SOURCE_FILES
         providers/seventv/SeventvPaints.hpp
         providers/seventv/SeventvPersonalEmotes.cpp
         providers/seventv/SeventvPersonalEmotes.hpp
+        providers/ovtv/OvtvCosmetics.cpp
+        providers/ovtv/OvtvCosmetics.hpp
+        providers/ovtv/ovtv.qrc
 
         providers/seventv/paints/Paint.hpp
         providers/seventv/paints/Paint.cpp
@@ -1028,6 +1031,8 @@ set(SOURCE_FILES
         widgets/dialogs/UnbanRequestsDialog.hpp
         widgets/dialogs/UpdateDialog.cpp
         widgets/dialogs/UpdateDialog.hpp
+        widgets/dialogs/OvtvPage.cpp
+        widgets/dialogs/OvtvPage.hpp
         widgets/dialogs/UserInfoPopup.cpp
         widgets/dialogs/UserInfoPopup.hpp
         widgets/dialogs/UserBadgesView.cpp
@@ -1036,6 +1041,10 @@ set(SOURCE_FILES
         widgets/dialogs/UserLogsView.hpp
         widgets/dialogs/UserRolesView.cpp
         widgets/dialogs/UserRolesView.hpp
+        widgets/dialogs/StreamPreviewWidget.cpp
+        widgets/dialogs/StreamPreviewWidget.hpp
+        widgets/dialogs/StreamPreviewWindow.cpp
+        widgets/dialogs/StreamPreviewWindow.hpp
         widgets/dialogs/VanityDialog.cpp
         widgets/dialogs/VanityDialog.hpp
         widgets/dialogs/WelcomeDialog.cpp
@@ -1307,6 +1316,10 @@ elseif(UNIX AND MOLTORINO_TIKTOK_ACCOUNTS)
 endif()
 
 target_link_libraries(${LIBRARY_PROJECT} PRIVATE moltorino-tiktok-login)
+if(TARGET MoltorinoWebView2)
+    target_compile_definitions(${LIBRARY_PROJECT} PRIVATE MOLTORINO_HAS_WEBVIEW2=1)
+    target_link_libraries(${LIBRARY_PROJECT} PUBLIC MoltorinoWebView2)
+endif()
 
 if(TARGET Velopack::Velopack)
     target_link_libraries(${LIBRARY_PROJECT} PUBLIC Velopack::Velopack)
@@ -1468,7 +1481,7 @@ if (BUILD_APP)
     target_link_libraries(${EXECUTABLE_PROJECT} PUBLIC ${LIBRARY_PROJECT})
 
     set_target_directory_hierarchy(${EXECUTABLE_PROJECT})
-    set_target_properties(${EXECUTABLE_PROJECT} PROPERTIES OUTPUT_NAME "Moltorino7")
+    set_target_properties(${EXECUTABLE_PROJECT} PROPERTIES OUTPUT_NAME "ChatterinoOV")
 
     set(MOLTORINO_MEDIA_TOOLS_DIR "${CMAKE_BINARY_DIR}/bin/support/media" CACHE PATH
         "Directory containing the bundled ffmpeg, ffprobe and licenses")
@@ -1489,6 +1502,22 @@ if (BUILD_APP)
     add_custom_command(TARGET ${EXECUTABLE_PROJECT} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${MOLTORINO_MEDIA_TOOLS_DIR}"
             "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/media" VERBATIM)
+    if(WIN32 AND DEFINED MOLTORINO_STREAMLINK_ROOT)
+        add_custom_command(TARGET ${EXECUTABLE_PROJECT} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${MOLTORINO_STREAMLINK_ROOT}"
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/streamlink"
+            COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/streamlink-plugins"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${MOLTORINO_STREAMLINK_PLUGIN_DIR}/twitch.py"
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/streamlink-plugins/twitch.py"
+            VERBATIM)
+        install(DIRECTORY "${MOLTORINO_STREAMLINK_ROOT}/"
+            DESTINATION support/streamlink USE_SOURCE_PERMISSIONS)
+        install(FILES "${MOLTORINO_STREAMLINK_PLUGIN_DIR}/twitch.py"
+            DESTINATION support/streamlink-plugins)
+    endif()
     if(WIN32)
         set(media_install_dir support/media)
         add_custom_command(TARGET ${EXECUTABLE_PROJECT} POST_BUILD

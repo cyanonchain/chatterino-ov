@@ -1,4 +1,5 @@
 #include "widgets/dialogs/VanityDialog.hpp"
+#include "widgets/dialogs/OvtvPage.hpp"
 
 #include "Application.hpp"
 #include "common/network/NetworkRequest.hpp"
@@ -92,7 +93,8 @@ constexpr auto TWITCH_EVENT_BADGES_ENDPOINT =
     "https://api.catquery.com/eventBadges";
 constexpr auto VANITY_LAYOUT_ENDPOINT =
     "https://api.moltorino.com/v2/badges/me";
-constexpr QSize DEFAULT_SIZE(412, 480);
+constexpr QSize DEFAULT_SIZE(640, 720);
+constexpr QSize MINIMUM_SIZE(460, 520);
 constexpr int HEADER_SEPARATOR_HEIGHT = 5;
 constexpr int MAX_SEVENTV_COSMETICS_PER_KIND = 2048;
 constexpr int MAX_SEVENTV_ACCOUNT_CACHE_ENTRIES = 8;
@@ -1820,8 +1822,19 @@ VanityDialog::VanityDialog(std::shared_ptr<TwitchChannel> channel,
     this->setObjectName(QStringLiteral("VanityDialog"));
     this->setWindowTitle(QStringLiteral("Vanity"));
     this->setAttribute(Qt::WA_DeleteOnClose);
-    this->enableResize(getSettings()->vanityPopupSize, DEFAULT_SIZE);
+    {
+        const auto saved = getSettings()->vanityPopupSize.getValue();
+        if (saved.width() > 0 && saved.height() > 0 &&
+            saved.width() <= 412 && saved.height() <= 480)
+        {
+            getSettings()->vanityPopupSize = DEFAULT_SIZE;
+        }
+    }
+    this->enableResize(getSettings()->vanityPopupSize, DEFAULT_SIZE, true,
+                       ResizeMode::Always);
     this->buildUi();
+    this->applyPopupSize(DEFAULT_SIZE * this->scale(),
+                         MINIMUM_SIZE * this->scale());
     this->managedConnections_.managedConnect(
         getApp()->getAccounts()->twitch.currentUserChanged, [this] {
             this->accountChanged_ = true;
@@ -1856,8 +1869,9 @@ VanityDialog::VanityDialog(std::shared_ptr<TwitchChannel> channel,
                 this->paintGrid_->updateChoiceVisual(paintID, true);
             }
             if (this->preview_ != nullptr &&
-                SeventvPaints::normalizePaintID(this->selectedSevenTVPaint_) ==
-                    paintID)
+                (this->tabs_->currentWidget() == this->ovtvPage_ ||
+                 SeventvPaints::normalizePaintID(this->selectedSevenTVPaint_) ==
+                     paintID))
             {
                 this->preview_->invalidatePaintPreview();
             }
@@ -2060,22 +2074,37 @@ void VanityDialog::buildUi()
     this->sevenTVBadgePage_ = this->buildSevenTVBadgeTab();
     this->moltorinoBadgePage_ = this->buildMoltorinoBadgeTab();
     this->layoutPage_ = this->buildLayoutTab();
+    this->ovtvPage_ = new OvtvPage(this->tabs_);
     this->tabs_->addTab(this->colorPage_, QStringLiteral("Color"));
     this->tabs_->addTab(this->globalBadgePage_, QStringLiteral("Global"));
     this->tabs_->addTab(this->channelBadgePage_, QStringLiteral("Channel"));
+    this->tabs_->addTab(this->ovtvPage_, QStringLiteral("OVTV"));
     this->tabs_->addTab(this->sevenTVBadgePage_, QStringLiteral("7TV"));
     this->tabs_->addTab(this->paintPage_, QStringLiteral("Paints"));
     this->tabs_->addTab(this->moltorinoBadgePage_, QStringLiteral("Moltorino"));
     this->tabs_->addTab(this->layoutPage_, QStringLiteral("Order"));
+    this->ovtvRetry_ = new QTimer(this);
+    this->ovtvRetry_->setSingleShot(true);
+    connect(this->ovtvRetry_, &QTimer::timeout, this, &VanityDialog::refreshPreview);
+    connect(this->ovtvPage_, &OvtvPage::previewChanged, this, [this] {
+        if (this->tabs_->currentWidget() == this->ovtvPage_)
+        {
+            this->refreshPreview();
+        }
+    });
     this->tabs_->setTabToolTip(1, QStringLiteral("Twitch global badge"));
     this->tabs_->setTabToolTip(2, QStringLiteral("Badge for this channel"));
-    this->tabs_->setTabToolTip(3, QStringLiteral("7TV badge"));
-    this->tabs_->setTabToolTip(4, QStringLiteral("7TV paint"));
-    this->tabs_->setTabToolTip(5, QStringLiteral("Moltorino badge"));
-    this->tabs_->setTabToolTip(6, QStringLiteral("Badge order and visibility"));
+    this->tabs_->setTabToolTip(3, QStringLiteral("OVTV cosmetics"));
+    this->tabs_->setTabToolTip(4, QStringLiteral("7TV badge"));
+    this->tabs_->setTabToolTip(5, QStringLiteral("7TV paint"));
+    this->tabs_->setTabToolTip(6, QStringLiteral("Moltorino badge"));
+    this->tabs_->setTabToolTip(7, QStringLiteral("Badge order and visibility"));
     this->mainLayout_->addWidget(this->tabs_, 1);
     QObject::connect(this->tabs_, &QTabWidget::currentChanged, this,
                      [this](int) {
+                         const bool ovtv = this->tabs_->currentWidget() == this->ovtvPage_;
+                         this->saveButton_->setVisible(!ovtv);
+                         this->refreshPreview();
                          this->populateCurrentTab();
                          this->scheduleResponsiveLayoutRefresh();
                          QTimer::singleShot(
@@ -2713,6 +2742,7 @@ void VanityDialog::refreshStyle()
                 background: transparent;
             }
             QLabel#VanityHeaderTitle,
+            QWidget#OvtvPage QLabel,
             QLabel#VanitySectionTitle {
                 color: %2;
             }
@@ -2759,6 +2789,14 @@ void VanityDialog::refreshStyle()
                 selection-background-color: %6;
                 selection-color: %7;
             }
+            QWidget#OvtvPage QComboBox QAbstractItemView,
+            QWidget#OvtvPage QComboBox QLineEdit {
+                background: %8;
+                color: %2;
+                selection-background-color: %6;
+                selection-color: %7;
+            }
+            QWidget#OvtvPage QComboBox,
             QLineEdit#VanitySearch {
                 background: %8;
                 color: %2;
@@ -2767,6 +2805,7 @@ void VanityDialog::refreshStyle()
                 selection-background-color: %6;
                 selection-color: %7;
             }
+            QWidget#OvtvPage QComboBox:focus,
             QLineEdit#VanitySearch:focus {
                 border-color: %6;
             }
@@ -2883,6 +2922,11 @@ void VanityDialog::refreshStyle()
             grid->updateVisibleTiles();
         }
     }
+    if (this->ovtvPage_ != nullptr)
+    {
+        this->ovtvPage_->setUiScale(scale);
+        this->ovtvPage_->updateVisibleTiles();
+    }
     if (this->layoutList_ != nullptr)
     {
         static_cast<VanityOrderDelegate *>(this->layoutList_->itemDelegate())
@@ -2891,7 +2935,7 @@ void VanityDialog::refreshStyle()
         this->layoutList_->viewport()->update();
     }
     this->updateMinimumWidth();
-    this->applyPopupSize(DEFAULT_SIZE * scale);
+    this->applyPopupSize(DEFAULT_SIZE * scale, MINIMUM_SIZE * scale);
 }
 
 VanityChoiceGrid *VanityDialog::currentChoiceGrid() const
@@ -3071,6 +3115,7 @@ void VanityDialog::tryLoadTwitchStateCandidate()
             self->refreshHeaderIdentity();
             self->populateCurrentTab();
             self->rebuildLayoutRows();
+            self->syncOvtvOwnership();
             self->refreshPreview();
         },
         [self = QPointer<VanityDialog>(this)](const QString &error) {
@@ -3697,6 +3742,7 @@ void VanityDialog::loadSevenTVState(bool connecting, bool forceRefresh)
             getApp()->getSeventvPaints()->loadPaintsByID(paintIds);
             this->refreshConnectionText();
             this->populateCurrentTab();
+            this->syncOvtvOwnership();
             this->refreshPreview();
             return;
         }
@@ -3972,6 +4018,7 @@ query MoltorinoVanityInventory {
                 });
             this->refreshConnectionText();
             this->populateCurrentTab();
+            this->syncOvtvOwnership();
             if (connecting)
             {
                 this->setStatus(QStringLiteral("7TV connected."));
@@ -4199,6 +4246,7 @@ void VanityDialog::disconnectSevenTV()
                                         this->selectedColor_);
     this->refreshConnectionText();
     this->populateCurrentTab();
+    this->syncOvtvOwnership();
     this->refreshPreview();
 }
 
@@ -4991,6 +5039,48 @@ void VanityDialog::refreshPreview()
                                 ranks.value(right.slot, 1000);
                      });
 
+    if (this->ovtvPage_ && this->tabs_->currentWidget() == this->ovtvPage_)
+    {
+        const auto look = this->ovtvPage_->selection();
+        // Full OVTV replacement: drop native 7TV / Chatterino / global FFZ /
+        // Twitch vanity. Keep channel roles, subs, and channel FFZ badges.
+        badges.removeIf([](const PreviewBadge &badge) {
+            if (badge.key == QStringLiteral("7") ||
+                badge.key == QStringLiteral("c") ||
+                badge.key == QStringLiteral("ff"))
+            {
+                return true;
+            }
+            if (badge.key.startsWith(QStringLiteral("t:")))
+            {
+                return TwitchBadge::vanitySlotKeyForSet(badge.key.mid(2)) ==
+                       QStringLiteral("tv");
+            }
+            return false;
+        });
+        for (const auto &id :
+             {look.twitch, look.ffz, look.chatterino, look.badge})
+        {
+            if (id.isEmpty())
+            {
+                continue;
+            }
+            if (auto badge = ovtvBadge(id))
+            {
+                addBadge(id, QStringLiteral("OVTV"), badge);
+            }
+            else if (this->isVisible() && !this->ovtvRetry_->isActive())
+            {
+                this->ovtvRetry_->start(500);
+            }
+        }
+        this->preview_->setPreview(
+            look.displayName.isEmpty() ? this->accountDisplayName_
+                                       : look.displayName,
+            this->accountLogin_, this->selectedColor_, look.paint, false,
+            std::move(badges));
+        return;
+    }
     const auto paintId = this->sevenTVLoaded_
                              ? this->selectedSevenTVPaintId()
                              : QString{};
@@ -5688,6 +5778,50 @@ QString VanityDialog::storedSevenTVTokenForCurrentAccount() const
         return {};
     }
     return getSettings()->sevenTVVanityToken.getValue();
+}
+
+void VanityDialog::syncOvtvOwnership()
+{
+    if (this->ovtvPage_ == nullptr)
+    {
+        return;
+    }
+
+    QSet<QString> paints;
+    for (const auto &paint : this->sevenTVPaints_)
+    {
+        paints.insert(paint.id);
+    }
+    if (!this->originalSevenTVPaint_.isEmpty())
+    {
+        paints.insert(this->originalSevenTVPaint_);
+    }
+    this->ovtvPage_->setOwnedPaints(std::move(paints), this->sevenTVLoaded_);
+
+    QSet<QString> badges;
+    for (const auto &badge : this->sevenTVBadges_)
+    {
+        badges.insert(badge.id);
+    }
+    if (!this->originalSevenTVBadge_.isEmpty())
+    {
+        badges.insert(this->originalSevenTVBadge_);
+    }
+    this->ovtvPage_->setOwnedSevenTvBadges(std::move(badges),
+                                           this->sevenTVLoaded_);
+
+    QSet<QString> twitch;
+    for (const auto &badge : this->twitchState_.accountBadges)
+    {
+        if (badge.setId.isEmpty() || badge.version.isEmpty())
+        {
+            continue;
+        }
+        twitch.insert(QStringLiteral("twitch:") + badge.setId.toLower() +
+                      QLatin1Char('/') + badge.version);
+    }
+    this->ovtvPage_->setOwnedTwitchBadges(std::move(twitch),
+                                          this->twitchLoaded_);
 }
 
 void VanityDialog::clearSevenTVConnection()

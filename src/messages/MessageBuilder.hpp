@@ -301,7 +301,8 @@ private:
     void appendTwitchBadges(Communi::TagsRef tags,
                             TwitchChannel *twitchChannel);
     void appendChatterinoBadges(const QString &userID);
-    void appendFfzBadges(TwitchChannel *twitchChannel, const QString &userID);
+    void appendFfzBadges(TwitchChannel *twitchChannel, const QString &userID,
+                         bool includeGlobal = true);
     void appendFfzApBadge(const QString &userID);
     void appendBluzyrinoBadges(const QString &userID);
     void appendJilChatBadges(const QString &userID);

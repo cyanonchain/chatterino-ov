@@ -57,6 +57,7 @@
 #include "providers/repetitions/RepeatedMessageDetector.hpp"
 #include "providers/seventv/SeventvEventAPI.hpp"
 #include "providers/seventv/SeventvPaints.hpp"
+#include "providers/ovtv/OvtvCosmetics.hpp"
 #include "providers/seventv/SeventvPersonalEmotes.hpp"
 #include "providers/twitch/ChannelPointReward.hpp"
 #include "providers/twitch/PubSubManager.hpp"
@@ -243,6 +244,7 @@ Application::Application(Settings &_settings, const Paths &paths,
     , nmServer(new NativeMessagingServer())
     , updates(_updates)
 {
+    OvtvCosmetics::instance()->start();
 }
 
 Application::~Application()

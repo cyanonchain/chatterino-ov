@@ -236,10 +236,11 @@ jobs:
       - name: Install dependencies (Windows)
         if: startsWith(matrix.os, 'windows')
         run: |
-          mkdir build
+          mkdir -p build
           cd build
           conan install .. \
-              -s build_type=RelWithDebInfo \
+              -s:a compiler.cppstd=20 \
+              -s:a build_type=Release \
               -c tools.cmake.cmaketoolchain:generator="Ninja" \
               -b missing \
               -c tools.build:jobs=4 \

@@ -28,6 +28,25 @@ if [ ! -d "${_app_bundle}" ]; then
     exit 1
 fi
 
+# codesign treats Contents/MacOS as code. License texts belong in Resources.
+_media_licenses="${_app_bundle}/Contents/MacOS/support/media/licenses"
+if [ -d "${_media_licenses}" ]; then
+    echo "Moving media licenses into Contents/Resources"
+    mkdir -p "${_app_bundle}/Contents/Resources/support/media"
+    rm -rf "${_app_bundle}/Contents/Resources/support/media/licenses"
+    mv "${_media_licenses}" "${_app_bundle}/Contents/Resources/support/media/licenses"
+fi
+
+if [ -n "$MACOS_CODESIGN_CERTIFICATE" ]; then
+    for _helper in ffmpeg ffprobe; do
+        _helper_path="${_app_bundle}/Contents/MacOS/support/media/${_helper}"
+        if [ -f "${_helper_path}" ]; then
+            echo "Codesigning ${_helper}"
+            codesign -s "$MACOS_CODESIGN_CERTIFICATE" --force "${_helper_path}"
+        fi
+    done
+fi
+
 if [ -n "$Qt5_DIR" ]; then
     echo "Using Qt DIR from Qt5_DIR: $Qt5_DIR"
     _QT_DIR="$Qt5_DIR"
@@ -89,7 +108,16 @@ fi
 
 macdeployqt "${_app_bundle}" "${_macdeployqt_args[@]}" -verbose=1
 
+# Chatterino only opens SQLite. The other SQL plugins depend on client
+# libraries that are not part of this app, and macdeployqt copies them anyway.
+_sqldrivers="${_app_bundle}/Contents/PlugIns/sqldrivers"
+if [ -d "${_sqldrivers}" ]; then
+    find "${_sqldrivers}" -type f -name 'libqsql*.dylib' ! -name 'libqsqlite.dylib' -delete
+fi
+
 if [ -n "$MACOS_CODESIGN_CERTIFICATE" ]; then
+    # Plugin removal changes the bundle seal, so sign the app again.
+    codesign -s "$MACOS_CODESIGN_CERTIFICATE" --force "${_app_bundle}"
     # Validate that the app bundle was codesigned correctly
     codesign -v "${_app_bundle}"
 fi

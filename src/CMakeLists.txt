@@ -1502,9 +1502,30 @@ if (BUILD_APP)
     if(NOT EXISTS "${MOLTORINO_MEDIA_TOOLS_DIR}/licenses")
         message(FATAL_ERROR "The background converter license directory is missing.")
     endif()
-    add_custom_command(TARGET ${EXECUTABLE_PROJECT} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${MOLTORINO_MEDIA_TOOLS_DIR}"
-            "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/media" VERBATIM)
+    if(APPLE)
+        # License texts are resources. codesign rejects non-code files under Contents/MacOS.
+        add_custom_command(TARGET ${EXECUTABLE_PROJECT} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/media"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${MOLTORINO_MEDIA_TOOLS_DIR}/ffmpeg"
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/media/ffmpeg"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${MOLTORINO_MEDIA_TOOLS_DIR}/ffprobe"
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/media/ffprobe"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/media/licenses"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/../Resources/support/media/licenses"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${MOLTORINO_MEDIA_TOOLS_DIR}/licenses"
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/../Resources/support/media/licenses"
+            VERBATIM)
+    else()
+        add_custom_command(TARGET ${EXECUTABLE_PROJECT} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${MOLTORINO_MEDIA_TOOLS_DIR}"
+                "$<TARGET_FILE_DIR:${EXECUTABLE_PROJECT}>/support/media" VERBATIM)
+    endif()
     if(WIN32 AND DEFINED MOLTORINO_STREAMLINK_ROOT)
         add_custom_command(TARGET ${EXECUTABLE_PROJECT} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -1539,8 +1560,17 @@ if (BUILD_APP)
     else()
         set(media_install_dir bin/support/media)
     endif()
-    install(DIRECTORY "${MOLTORINO_MEDIA_TOOLS_DIR}/" DESTINATION "${media_install_dir}"
-        USE_SOURCE_PERMISSIONS)
+    if(APPLE)
+        install(PROGRAMS
+            "${MOLTORINO_MEDIA_TOOLS_DIR}/ffmpeg"
+            "${MOLTORINO_MEDIA_TOOLS_DIR}/ffprobe"
+            DESTINATION "${media_install_dir}")
+        install(DIRECTORY "${MOLTORINO_MEDIA_TOOLS_DIR}/licenses/"
+            DESTINATION bin/ChatterinoOV.app/Contents/Resources/support/media/licenses)
+    else()
+        install(DIRECTORY "${MOLTORINO_MEDIA_TOOLS_DIR}/" DESTINATION "${media_install_dir}"
+            USE_SOURCE_PERMISSIONS)
+    endif()
 
     if (WIN32)
         if (WINDEPLOYQT_PATH)

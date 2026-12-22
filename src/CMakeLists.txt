@@ -612,6 +612,8 @@ set(SOURCE_FILES
         providers/seventv/SeventvPersonalEmotes.hpp
         providers/ovtv/OvtvCosmetics.cpp
         providers/ovtv/OvtvCosmetics.hpp
+        providers/ovtv/OvtvAdmin.cpp
+        providers/ovtv/OvtvAdmin.hpp
         providers/ovtv/ovtv.qrc
 
         providers/seventv/paints/Paint.hpp
@@ -1033,6 +1035,7 @@ set(SOURCE_FILES
         widgets/dialogs/UpdateDialog.hpp
         widgets/dialogs/OvtvPage.cpp
         widgets/dialogs/OvtvPage.hpp
+        widgets/dialogs/OvtvAdminDialog.cpp
         widgets/dialogs/UserInfoPopup.cpp
         widgets/dialogs/UserInfoPopup.hpp
         widgets/dialogs/UserBadgesView.cpp
@@ -1812,7 +1815,7 @@ if (APPLE AND BUILD_APP)
     set_target_properties(${EXECUTABLE_PROJECT} PROPERTIES MACOSX_BUNDLE TRUE)
     set_target_properties(${EXECUTABLE_PROJECT}
         PROPERTIES
-        MACOSX_BUNDLE_BUNDLE_NAME "Moltorino"
+        MACOSX_BUNDLE_BUNDLE_NAME "Chatterino OV"
         MACOSX_BUNDLE_GUI_IDENTIFIER "app.moltobenne.moltorino7"
         MACOSX_BUNDLE_LONG_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"

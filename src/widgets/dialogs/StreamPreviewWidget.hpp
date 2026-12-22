@@ -36,6 +36,7 @@ public:
     void syncGeometry();
     void setPreviewHeight(int height);
     int previewHeight() const;
+    void setResizeHandleVisible(bool visible);
 
 Q_SIGNALS:
     void heightChanged(int height);

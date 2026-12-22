@@ -48,6 +48,8 @@ StreamPreviewWindow::StreamPreviewWindow(QString channelLogin)
 
     this->preview_ = new StreamPreviewWidget(this);
     this->preview_->setChannelLogin(channelLogin);
+    // Window chrome already handles resizing; hide the drag strip.
+    this->preview_->setResizeHandleVisible(false);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

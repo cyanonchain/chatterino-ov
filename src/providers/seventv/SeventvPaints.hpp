@@ -62,6 +62,9 @@ public:
                              std::span<const seventv::eventapi::User> users);
 
     std::shared_ptr<Paint> getPaint(const QString &userName, bool kick) const;
+    /// The paint assigned by 7TV, ignoring an OVTV profile that replaces it.
+    std::shared_ptr<Paint> getSevenTvPaint(const QString &userName,
+                                           bool kick) const;
     std::shared_ptr<Paint> getPaintByID(const QString &paintID) const;
     SeventvPaintLoadStatus getPaintLoadStatus(const QString &paintID) const;
 

@@ -19,10 +19,12 @@
 #include "widgets/Window.hpp"
 
 #include <QApplication>
+#include <QBoxLayout>
 #include <QFile>
 #include <QFont>
 #include <QIcon>
 #include <QScreen>
+#include <QSplitter>
 #include <QWindow>
 
 #include <functional>
@@ -494,6 +496,193 @@ QWidget *BaseWindow::getLayoutContainer()
     {
         return this;
     }
+}
+
+void BaseWindow::setTheaterPreviewWidget(QWidget *preview)
+{
+    auto *windowLayout = qobject_cast<QBoxLayout *>(
+        this->ui_.windowLayout != nullptr ? this->ui_.windowLayout
+                                          : this->layout());
+    if (windowLayout == nullptr)
+    {
+        return;
+    }
+
+    QWidget *content = this->getLayoutContainer();
+    if (content == this)
+    {
+        return;
+    }
+
+    if (preview == nullptr)
+    {
+        if (this->theaterRow_ == nullptr)
+        {
+            return;
+        }
+
+        if (auto *splitter = qobject_cast<QSplitter *>(this->theaterRow_))
+        {
+            const auto sizes = splitter->sizes();
+            if (sizes.size() == 2 && sizes[0] > 0 && sizes[1] > 0)
+            {
+                const float ratio = static_cast<float>(sizes[0]) /
+                                    static_cast<float>(sizes[0] + sizes[1]);
+                getSettings()->theaterPreviewWidthRatio.setValue(
+                    std::clamp(ratio, 0.1f, 0.9f));
+            }
+        }
+
+        // Keep the preview alive independently of the temporary row.
+        if (auto *splitter = qobject_cast<QSplitter *>(this->theaterRow_))
+        {
+            for (int i = splitter->count() - 1; i >= 0; --i)
+            {
+                if (auto *widget = splitter->widget(i);
+                    widget != nullptr && widget != this->theaterRightColumn_)
+                {
+                    widget->setParent(this);
+                    widget->hide();
+                }
+            }
+        }
+        else if (auto *rowLayout = this->theaterRow_->layout())
+        {
+            for (int i = rowLayout->count() - 1; i >= 0; --i)
+            {
+                if (auto *item = rowLayout->itemAt(i))
+                {
+                    if (auto *widget = item->widget();
+                        widget != nullptr &&
+                        widget != this->theaterRightColumn_)
+                    {
+                        rowLayout->removeWidget(widget);
+                        widget->setParent(this);
+                        widget->hide();
+                    }
+                }
+            }
+        }
+
+        if (auto *right = this->theaterRightColumn_)
+        {
+            if (auto *rightLayout = right->layout())
+            {
+                rightLayout->removeWidget(content);
+                if (this->titlebarContainer_ != nullptr)
+                {
+                    rightLayout->removeWidget(this->titlebarContainer_);
+                }
+            }
+        }
+
+        windowLayout->removeWidget(this->theaterRow_);
+        if (this->titlebarContainer_ != nullptr)
+        {
+            // The title bar layout stays owned by this container, so the
+            // container is moved back instead of being destroyed.
+            this->titlebarContainer_->setParent(this);
+            this->titlebarContainer_->setSizePolicy(QSizePolicy::Preferred,
+                                                    QSizePolicy::Fixed);
+            windowLayout->insertWidget(0, this->titlebarContainer_, 0);
+            this->titlebarContainer_->show();
+            windowLayout->insertWidget(1, content, 1);
+        }
+        else
+        {
+            windowLayout->insertWidget(0, content);
+        }
+        content->show();
+
+        this->theaterRow_->hide();
+        this->theaterRow_->deleteLater();
+        this->theaterRow_ = nullptr;
+        this->theaterRightColumn_ = nullptr;
+        return;
+    }
+
+    if (this->theaterRow_ != nullptr)
+    {
+        return;
+    }
+
+    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    this->theaterRow_ = splitter;
+    splitter->setChildrenCollapsible(false);
+    splitter->setHandleWidth(6);
+    splitter->setOpaqueResize(true);
+    splitter->setStyleSheet(QStringLiteral(
+        "QSplitter::handle:horizontal {"
+        " background-color: #3a3a3a;"
+        "}"
+        "QSplitter::handle:horizontal:hover {"
+        " background-color: #6a6a6a;"
+        "}"));
+
+    this->theaterRightColumn_ = new QWidget(splitter);
+    auto *right = new QVBoxLayout(this->theaterRightColumn_);
+    right->setContentsMargins(0, 0, 0, 0);
+    right->setSpacing(0);
+
+    if (this->ui_.titlebarBox != nullptr)
+    {
+        if (this->titlebarContainer_ == nullptr)
+        {
+            windowLayout->removeItem(this->ui_.titlebarBox);
+            this->titlebarContainer_ = new QWidget(this);
+            this->titlebarContainer_->setLayout(this->ui_.titlebarBox);
+            this->titlebarContainer_->setSizePolicy(QSizePolicy::Preferred,
+                                                    QSizePolicy::Fixed);
+        }
+        else
+        {
+            windowLayout->removeWidget(this->titlebarContainer_);
+        }
+        this->titlebarContainer_->setParent(this->theaterRightColumn_);
+        this->titlebarContainer_->setSizePolicy(QSizePolicy::Preferred,
+                                                QSizePolicy::Fixed);
+        right->addWidget(this->titlebarContainer_, 0);
+        this->titlebarContainer_->show();
+    }
+
+    windowLayout->removeWidget(content);
+    right->addWidget(content, 1);
+
+    preview->setParent(splitter);
+    preview->setMinimumWidth(160);
+    this->theaterRightColumn_->setMinimumWidth(200);
+    splitter->addWidget(preview);
+    splitter->addWidget(this->theaterRightColumn_);
+    splitter->setStretchFactor(0, 3);
+    splitter->setStretchFactor(1, 1);
+
+    const float savedRatio = std::clamp(
+        getSettings()->theaterPreviewWidthRatio.getValue(), 0.1f, 0.9f);
+    const int previewShare = static_cast<int>(savedRatio * 1000.0f);
+    splitter->setSizes({previewShare, 1000 - previewShare});
+
+    QObject::connect(splitter, &QSplitter::splitterMoved, splitter,
+                     [splitter](int, int) {
+                         const auto sizes = splitter->sizes();
+                         if (sizes.size() == 2 && sizes[0] > 0 && sizes[1] > 0)
+                         {
+                             const float ratio =
+                                 static_cast<float>(sizes[0]) /
+                                 static_cast<float>(sizes[0] + sizes[1]);
+                             getSettings()->theaterPreviewWidthRatio.setValue(
+                                 std::clamp(ratio, 0.1f, 0.9f));
+                         }
+                     });
+
+    if (auto *handle = splitter->handle(1))
+    {
+        handle->setCursor(Qt::SplitHCursor);
+        handle->setToolTip(QStringLiteral("Drag to resize the preview and chat"));
+    }
+    preview->show();
+
+    windowLayout->addWidget(this->theaterRow_, 1);
+    this->theaterRow_->show();
 }
 
 bool BaseWindow::hasCustomWindowFrame() const
@@ -1285,6 +1474,29 @@ bool BaseWindow::handleNCCALCSIZE(MSG *msg, long *result)
                          (wp.showCmd == SW_SHOWMAXIMIZED);
 
     auto borders = windowBordersFor(msg->hwnd, this->isMaximized_);
+
+    // F11-style fullscreen covers the whole monitor. The Windows 11 frame
+    // insets would otherwise leave a gap that shows the desktop.
+    bool coversMonitor = this->windowState().testFlag(Qt::WindowFullScreen);
+    RECT windowRect{};
+    if (!coversMonitor && GetWindowRect(msg->hwnd, &windowRect))
+    {
+        auto *monitorHandle =
+            MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO monitorInfo{};
+        monitorInfo.cbSize = sizeof(monitorInfo);
+        if (GetMonitorInfo(monitorHandle, &monitorInfo) &&
+            EqualRect(&windowRect, &monitorInfo.rcMonitor) &&
+            !this->isMaximized_)
+        {
+            coversMonitor = true;
+        }
+    }
+    if (coversMonitor)
+    {
+        borders = RECT{0, 0, 0, 0};
+    }
+
     r->left += borders.left;
     r->top += borders.top;
     r->right += borders.right;
@@ -1450,18 +1662,71 @@ bool BaseWindow::handleNCHITTEST(MSG *msg, long *result)
         if (*result == 0)
         {
 
-            if (this->ui_.layoutBase->geometry().contains(point))
+            QRect layoutBaseRect = this->ui_.layoutBase->geometry();
+            if (auto *layoutParent = this->ui_.layoutBase->parentWidget();
+                layoutParent != nullptr && layoutParent != this)
+            {
+                layoutBaseRect =
+                    QRect(layoutParent->mapTo(this, layoutBaseRect.topLeft()),
+                          layoutBaseRect.size());
+            }
+            if (layoutBaseRect.contains(point))
             {
                 *result = HTCLIENT;
             }
 
-            if (*result == 0 &&
-                this->ui_.titlebarBox->geometry().contains(point))
+            // The theater preview and the divider beside it sit outside the
+            // chat layout. Treat them as client area so dragging the divider
+            // resizes the panes instead of moving the window.
+            if (*result == 0 && this->theaterRow_ != nullptr &&
+                this->theaterRow_->isVisible())
+            {
+                QRect theaterRect = this->theaterRow_->geometry();
+                if (auto *theaterParent = this->theaterRow_->parentWidget();
+                    theaterParent != nullptr && theaterParent != this)
+                {
+                    theaterRect = QRect(
+                        theaterParent->mapTo(this, theaterRect.topLeft()),
+                        theaterRect.size());
+                }
+
+                QRect titlebarRect;
+                if (this->titlebarContainer_ != nullptr)
+                {
+                    titlebarRect = QRect(
+                        this->titlebarContainer_->mapTo(
+                            this, QPoint(0, 0)),
+                        this->titlebarContainer_->size());
+                }
+
+                if (theaterRect.contains(point) &&
+                    !titlebarRect.contains(point))
+                {
+                    *result = HTCLIENT;
+                }
+            }
+
+            QRect titlebarRect = this->ui_.titlebarBox->geometry();
+            if (auto *titlebarParent = this->ui_.titlebarBox->parentWidget();
+                titlebarParent != nullptr && titlebarParent != this)
+            {
+                titlebarRect = QRect(
+                    titlebarParent->mapTo(this, titlebarRect.topLeft()),
+                    titlebarRect.size());
+            }
+            if (*result == 0 && titlebarRect.contains(point))
             {
                 for (const auto *widget : this->ui_.buttons)
                 {
-                    if (!widget->isVisible() ||
-                        !widget->geometry().contains(point))
+                    QRect buttonRect = widget->geometry();
+                    if (auto *buttonParent = widget->parentWidget();
+                        buttonParent != nullptr && buttonParent != this)
+                    {
+                        buttonRect = QRect(
+                            buttonParent->mapTo(this, buttonRect.topLeft()),
+                            buttonRect.size());
+                    }
+                    if (!widget->isVisible() || !buttonRect.contains(point))
                     {
                         continue;
                     }

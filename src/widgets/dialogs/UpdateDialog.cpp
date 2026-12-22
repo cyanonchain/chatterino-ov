@@ -76,7 +76,7 @@ UpdateDialog::UpdateDialog()
     this->getLayoutContainer()->setLayout(layout);
 
     this->ui_.heading =
-        new Label(this, "Moltorino Update", FontStyle::UiMediumBold);
+        new Label(this, "Chatterino OV Update", FontStyle::UiMediumBold);
     this->ui_.heading->setWordWrap(true);
     layout->addWidget(this->ui_.heading);
 
@@ -142,14 +142,14 @@ void UpdateDialog::refresh()
             heading = "Updates unavailable";
             break;
         case MoltorinoUpdateStatus::Idle:
-            heading = "Moltorino updates";
+            heading = "Chatterino OV updates";
             break;
         case MoltorinoUpdateStatus::Checking:
             heading = "Checking for updates";
             break;
         case MoltorinoUpdateStatus::Downloading:
             heading = updater->isRollback() ? "Downloading the rollback"
-                                            : "Downloading Moltorino update";
+                                            : "Downloading Chatterino OV update";
             break;
         case MoltorinoUpdateStatus::Ready:
             heading = updater->isRollback() ? "Rollback ready"

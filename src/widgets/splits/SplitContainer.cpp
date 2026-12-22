@@ -344,7 +344,21 @@ void SplitContainer::setSelected(Split *split)
         return;
     }
 
+    auto *previous = this->selected_;
     this->selected_ = split;
+
+    // Clicking another chat in the same tab selects that split without hiding
+    // the previous one, so close its inline preview here.
+    if (previous != nullptr && previous != split &&
+        std::find(this->splits_.begin(), this->splits_.end(), previous) !=
+            this->splits_.end())
+    {
+        auto *window = qobject_cast<Window *>(this->window());
+        if (window == nullptr || !window->isTheaterPreview())
+        {
+            previous->closeInlineStreamPreview();
+        }
+    }
 
     if (Node *node = this->baseNode_->findNodeContainingSplit(split))
     {

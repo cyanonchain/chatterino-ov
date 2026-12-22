@@ -93,9 +93,16 @@ OvtvCosmetics *OvtvCosmetics::instance()
 
 OvtvCosmetics::OvtvCosmetics()
 {
-    this->timer_.setInterval(60 * 1000);
+    // Conditional requests return 304 when the public profile list is unchanged,
+    // so checking every 30 seconds stays small.
+    this->timer_.setInterval(30 * 1000);
     QObject::connect(&this->timer_, &QTimer::timeout, this, [this] {
         this->refresh();
+    });
+
+    this->badgeRetry_.setInterval(2000);
+    QObject::connect(&this->badgeRetry_, &QTimer::timeout, this, [this] {
+        this->refreshLoadedBadges();
     });
 }
 
@@ -174,11 +181,55 @@ void OvtvCosmetics::apply(const QByteArray &body, const QString &etag)
         {
             if (auto *windows = app->getWindows())
             {
-                windows->invalidateChannelViewBuffers();
+                // Rebuild message layouts so names and badges already in chat
+                // follow the updated profiles, including paint changes.
+                windows->forceLayoutChannelViews();
+            }
+        }
+        this->badgeRetryAttempts_ = 0;
+        this->badgeRetry_.start();
+    }
+    Q_EMIT this->changed();
+}
+
+void OvtvCosmetics::refreshLoadedBadges()
+{
+    bool pending = false;
+    {
+        std::shared_lock lock(this->mutex_);
+        for (const auto &profile : std::as_const(this->byLogin_))
+        {
+            for (const auto &id : {profile.badge, profile.twitch, profile.ffz,
+                                   profile.chatterino})
+            {
+                if (!id.isEmpty() && !ovtvBadge(id))
+                {
+                    pending = true;
+                    if (!id.contains(u':'))
+                    {
+                        if (auto *app = tryGetApp())
+                        {
+                            app->getSeventvBadges()->loadBadgeByID(id);
+                        }
+                    }
+                }
             }
         }
     }
-    Q_EMIT this->changed();
+    ++this->badgeRetryAttempts_;
+    if (auto *app = tryGetApp())
+    {
+        if (auto *windows = app->getWindows())
+        {
+            windows->forceLayoutChannelViews();
+        }
+    }
+    // Badge definitions can arrive after the profile list. Stop once they are
+    // available, or after a limited number of checks.
+    if (!pending || this->badgeRetryAttempts_ >= 15)
+    {
+        this->badgeRetry_.stop();
+    }
 }
 
 void OvtvCosmetics::refresh()

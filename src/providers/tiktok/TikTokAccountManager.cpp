@@ -492,7 +492,7 @@ void TikTokAccountManager::cleanupNext(const Stored &stored, int index)
             if (!result)
             {
                 guard->reportCredentialError(
-                    u"Could not remove an old TikTok session from storage. Moltorino will retry at startup."_s);
+                    u"Could not remove an old TikTok session from storage. Chatterino OV will retry at startup."_s);
                 return;
             }
             guard->cleanupNext(stored, index + 1);

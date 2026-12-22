@@ -208,6 +208,12 @@ std::shared_ptr<Paint> SeventvPaints::getPaint(const QString &userName,
                                             : this->getPaintByID(profile->paint);
         }
     }
+    return this->getSevenTvPaint(userName, kick);
+}
+
+std::shared_ptr<Paint> SeventvPaints::getSevenTvPaint(const QString &userName,
+                                                     bool kick) const
+{
     std::shared_lock lock(this->mutex_);
 
     const auto &assignments =

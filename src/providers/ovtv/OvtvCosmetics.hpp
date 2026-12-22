@@ -51,8 +51,11 @@ Q_SIGNALS:
 private:
     OvtvCosmetics();
     void preload(const OvtvProfile &profile);
+    void refreshLoadedBadges();
 
     QTimer timer_;
+    QTimer badgeRetry_;
+    int badgeRetryAttempts_ = 0;
     QString etag_;
     quint64 generation_ = 0;
     QHash<QString, OvtvProfile> byLogin_;

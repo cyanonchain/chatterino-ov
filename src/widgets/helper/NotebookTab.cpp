@@ -422,6 +422,63 @@ NotebookTab::NotebookTab(Notebook *notebook, Role role)
         this->notebook_->populateTabGroupMenu(this->tabGroupMenu_, this->page);
     });
 
+    auto *muteHighlightSoundsAction =
+        new QAction("Mute highlight sounds", &this->menu_);
+    muteHighlightSoundsAction->setCheckable(true);
+
+    auto highlightSoundShortcut = getApp()->getHotkeys()->getDisplaySequence(
+        HotkeyCategory::Split, "setHighlightSounds", {{"toggle"}});
+    if (highlightSoundShortcut.isEmpty())
+    {
+        highlightSoundShortcut = getApp()->getHotkeys()->getDisplaySequence(
+            HotkeyCategory::Split, "setHighlightSounds",
+            {std::vector<QString>()});
+    }
+    muteHighlightSoundsAction->setShortcut(highlightSoundShortcut);
+
+    auto tabChannel = [this]() -> ChannelPtr {
+        auto *container = dynamic_cast<SplitContainer *>(this->page);
+        if (container == nullptr)
+        {
+            return {};
+        }
+        auto *split = container->getSelectedSplit();
+        if (split == nullptr)
+        {
+            const auto splits = container->getSplits();
+            if (!splits.empty())
+            {
+                split = splits.front();
+            }
+        }
+        return split != nullptr ? split->getChannel() : ChannelPtr{};
+    };
+
+    QObject::connect(
+        &this->menu_, &QMenu::aboutToShow, this,
+        [muteHighlightSoundsAction, tabChannel] {
+            const auto channel = tabChannel();
+            const bool twitch =
+                channel && channel->isTwitchChannel() && !channel->isEmpty();
+            muteHighlightSoundsAction->setVisible(twitch);
+            if (twitch)
+            {
+                muteHighlightSoundsAction->setChecked(
+                    getSettings()->isMutedChannel(channel->getName()));
+            }
+        });
+    QObject::connect(muteHighlightSoundsAction, &QAction::triggered, this,
+                     [tabChannel] {
+                         const auto channel = tabChannel();
+                         if (channel && channel->isTwitchChannel() &&
+                             !channel->isEmpty())
+                         {
+                             getSettings()->toggleMutedChannel(
+                                 channel->getName());
+                         }
+                     });
+    this->menu_.addAction(muteHighlightSoundsAction);
+
     this->alwaysVisibleAction_ = new QAction("Always visible", &this->menu_);
     this->alwaysVisibleAction_->setCheckable(true);
     this->alwaysVisibleAction_->setToolTip(

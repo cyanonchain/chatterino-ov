@@ -13,6 +13,10 @@
 #include "messages/MessageElement.hpp"
 #include "messages/Selection.hpp"
 #include "providers/colors/ColorProvider.hpp"
+#include "providers/moltorino/MoltorinoSupporterBadges.hpp"
+#include "providers/ovtv/OvtvCosmetics.hpp"
+#include "providers/seventv/SeventvBadges.hpp"
+#include "providers/twitch/TwitchBadge.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/StreamerMode.hpp"
 #include "singletons/ThemeCustomization.hpp"
@@ -31,6 +35,95 @@
 #include <utility>
 
 namespace chatterino {
+namespace {
+
+QString ovtvBadgeSlot(const MessageElement &element,
+                      const QHash<const MessageElement *, QString> &generatedSlots)
+{
+    if (const auto it = generatedSlots.constFind(&element);
+        it != generatedSlots.cend())
+    {
+        return it.value();
+    }
+    const auto flags = element.getFlags();
+    if (flags.has(MessageElementFlag::BadgeSharedChannel))
+    {
+        return {};
+    }
+    if (const auto *badge = dynamic_cast<const BadgeElement *>(&element))
+    {
+        if (const auto setID = badge->twitchBadgeSetID())
+        {
+            return QStringLiteral("t:") + setID->trimmed().toLower();
+        }
+    }
+    if (flags.has(MessageElementFlag::BadgeVanity))
+    {
+        return {};
+    }
+    if (flags.has(MessageElementFlag::BadgeChatterino))
+    {
+        return QStringLiteral("c");
+    }
+    if (flags.has(MessageElementFlag::BadgeFfz))
+    {
+        return QStringLiteral("ff");
+    }
+    if (flags.has(MessageElementFlag::BadgeFfzAp))
+    {
+        return QStringLiteral("fa");
+    }
+    if (flags.has(MessageElementFlag::BadgeBttv))
+    {
+        return QStringLiteral("bt");
+    }
+    if (flags.has(MessageElementFlag::BadgeMoltorino))
+    {
+        return QStringLiteral("m");
+    }
+    if (flags.has(MessageElementFlag::BadgeBluzyrino))
+    {
+        return QStringLiteral("bl");
+    }
+    if (flags.has(MessageElementFlag::BadgeJilChat))
+    {
+        return QStringLiteral("jc");
+    }
+    if (flags.has(MessageElementFlag::BadgeWydios))
+    {
+        return QStringLiteral("wy");
+    }
+    if (flags.has(MessageElementFlag::BadgeBadgeHQ))
+    {
+        return QStringLiteral("bh");
+    }
+    if (flags.has(MessageElementFlag::BadgeSevenTV))
+    {
+        return QStringLiteral("7");
+    }
+    if (flags.has(MessageElementFlag::BadgeHomiesSupporter))
+    {
+        return QStringLiteral("hs");
+    }
+    if (flags.has(MessageElementFlag::BadgeHomiesCustom))
+    {
+        return QStringLiteral("hc");
+    }
+    return {};
+}
+
+bool isTwitchBadgeElement(const MessageElement &element)
+{
+    return element.getFlags().hasAny(
+        {MessageElementFlag::BadgeGlobalAuthority,
+         MessageElementFlag::BadgeChannelAuthority,
+         MessageElementFlag::BadgeSubscription, MessageElementFlag::BadgeVanity,
+         MessageElementFlag::BadgePredictions,
+         MessageElementFlag::BadgeSharedChannel});
+}
+
+}  // namespace
+
 
 namespace {
 
@@ -277,6 +370,246 @@ void MessageLayout::actuallyLayout(const MessageLayoutContext &ctx)
     container.beginLayout(ctx.width, this->scale_, this->imageScale_,
                           this->emoteScale_, this->badgeScale_,
                           this->centerBadges_, messageFlags);
+    this->ovtvBadges_.clear();
+
+    std::vector<MessageElement *> displayElements;
+    displayElements.reserve(this->message_->elements.size() + 4);
+    QHash<const MessageElement *, QString> generatedSlots;
+
+    const bool twitchMessage =
+        this->message_->platform == MessagePlatform::AnyOrTwitch;
+    const bool hasSenderName = std::ranges::any_of(
+        this->message_->elements, [](const auto &element) {
+            return element->getFlags().has(MessageElementFlag::OvtvDisplayName) &&
+                   element->getFlags().has(MessageElementFlag::Username);
+        });
+    const auto profile =
+        twitchMessage && hasSenderName && !this->message_->loginName.isEmpty()
+            ? OvtvCosmetics::instance()->findLogin(this->message_->loginName,
+                                                   this->message_->userID)
+            : std::nullopt;
+
+    std::optional<MoltorinoVanityLayout> vanityLayout;
+    if (getSettings()->useCustomBadgeLayouts &&
+        !this->message_->userID.isEmpty())
+    {
+        if (auto *provider = getApp()->getMoltorinoSupporterBadges())
+        {
+            vanityLayout = provider->getVanityLayout(this->message_->userID);
+        }
+    }
+    const auto slotVisible = [&vanityLayout](const QString &slot) {
+        return !vanityLayout ||
+               vanity::detail::isBadgeVisible(*vanityLayout, slot);
+    };
+
+    std::vector<std::pair<MessageElement *, QString>> vanityBadges;
+    MessageElement *sevenTvBadge = nullptr;
+    if (profile)
+    {
+        const std::array<std::pair<QString, QString>, 3> vanityIds{{
+            {profile->twitch, QStringLiteral("tv")},
+            {profile->ffz, QStringLiteral("ff")},
+            {profile->chatterino, QStringLiteral("c")},
+        }};
+        for (const auto &[id, slot] : vanityIds)
+        {
+            if (id.isEmpty())
+            {
+                continue;
+            }
+            if (auto badge = ovtvBadge(id))
+            {
+                auto element = std::make_unique<BadgeElement>(
+                    badge, MessageElementFlag::BadgeVanity);
+                element->setTooltip(QStringLiteral("OVTV cosmetic: ") +
+                                    badge->tooltip.string);
+                // Stored OVTV vanity badges have no layout slot, matching
+                // the ordering used when a message is first built.
+                generatedSlots.insert(element.get(), QString{});
+                (void)slot;
+                vanityBadges.emplace_back(element.get(), slot);
+                this->ovtvBadges_.push_back(std::move(element));
+            }
+            else if (id.size() == 26 && !id.contains(u':'))
+            {
+                getApp()->getSeventvBadges()->loadBadgeByID(id);
+            }
+        }
+        if (!profile->badge.isEmpty() && slotVisible(QStringLiteral("7")))
+        {
+            if (auto badge = ovtvBadge(profile->badge))
+            {
+                auto element = std::make_unique<BadgeElement>(
+                    badge, MessageElementFlag::BadgeSevenTV);
+                generatedSlots.insert(element.get(), QStringLiteral("7"));
+                sevenTvBadge = element.get();
+                this->ovtvBadges_.push_back(std::move(element));
+            }
+            else
+            {
+                getApp()->getSeventvBadges()->loadBadgeByID(profile->badge);
+            }
+        }
+    }
+
+    size_t vanityInsert = std::numeric_limits<size_t>::max();
+    size_t sevenTvInsert = std::numeric_limits<size_t>::max();
+    bool passedTwitchBadges = false;
+    for (const auto &element : this->message_->elements)
+    {
+        const auto flags = element->getFlags();
+        if (flags.has(MessageElementFlag::OvtvAppliedCosmetic))
+        {
+            continue;
+        }
+        if (profile && flags.has(MessageElementFlag::OvtvNativeCosmetic))
+        {
+            if (flags.has(MessageElementFlag::BadgeSevenTV) &&
+                sevenTvInsert == std::numeric_limits<size_t>::max())
+            {
+                sevenTvInsert = displayElements.size();
+            }
+            if (vanityInsert == std::numeric_limits<size_t>::max() &&
+                !flags.has(MessageElementFlag::BadgeSevenTV) &&
+                !isTwitchBadgeElement(*element))
+            {
+                vanityInsert = displayElements.size();
+            }
+            if (isTwitchBadgeElement(*element))
+            {
+                passedTwitchBadges = true;
+            }
+            continue;
+        }
+
+        if (isTwitchBadgeElement(*element) &&
+            !flags.has(MessageElementFlag::OvtvAppliedCosmetic))
+        {
+            passedTwitchBadges = true;
+        }
+        else if (vanityInsert == std::numeric_limits<size_t>::max() &&
+                 ((passedTwitchBadges &&
+                   flags.hasAny(MessageElementFlag::Badges)) ||
+                  (!passedTwitchBadges &&
+                   flags.hasAny(MessageElementFlag::Badges) &&
+                   !isTwitchBadgeElement(*element)) ||
+                  flags.has(MessageElementFlag::Pronouns) ||
+                  flags.has(MessageElementFlag::Username)))
+        {
+            vanityInsert = displayElements.size();
+        }
+        if (sevenTvInsert == std::numeric_limits<size_t>::max() &&
+            (flags.hasAny({MessageElementFlag::BadgeHomiesSupporter,
+                           MessageElementFlag::BadgeHomiesCustom,
+                           MessageElementFlag::Pronouns}) ||
+             flags.has(MessageElementFlag::Username)))
+        {
+            sevenTvInsert = displayElements.size();
+        }
+        displayElements.push_back(element.get());
+    }
+    if (vanityInsert == std::numeric_limits<size_t>::max())
+    {
+        vanityInsert = displayElements.size();
+    }
+    if (sevenTvInsert == std::numeric_limits<size_t>::max())
+    {
+        sevenTvInsert = displayElements.size();
+    }
+
+    if (sevenTvBadge != nullptr)
+    {
+        displayElements.insert(displayElements.begin() +
+                                   static_cast<ptrdiff_t>(sevenTvInsert),
+                               sevenTvBadge);
+        if (vanityInsert > sevenTvInsert)
+        {
+            ++vanityInsert;
+        }
+    }
+    if (!vanityBadges.empty())
+    {
+        std::vector<MessageElement *> inserted;
+        inserted.reserve(vanityBadges.size());
+        for (const auto &[element, slot] : vanityBadges)
+        {
+            inserted.push_back(element);
+        }
+        displayElements.insert(
+            displayElements.begin() + static_cast<ptrdiff_t>(vanityInsert),
+            inserted.begin(), inserted.end());
+    }
+
+    if (vanityLayout && profile)
+    {
+        size_t firstBadge = displayElements.size();
+        size_t badgeEnd = 0;
+        for (size_t i = 0; i < displayElements.size(); ++i)
+        {
+            const auto flags = displayElements[i]->getFlags();
+            if (flags.hasAny(MessageElementFlag::Badges))
+            {
+                firstBadge = std::min(firstBadge, i);
+                badgeEnd = i + 1;
+            }
+            else if (firstBadge != displayElements.size() &&
+                     (flags.has(MessageElementFlag::Pronouns) ||
+                      flags.has(MessageElementFlag::Username)))
+            {
+                break;
+            }
+        }
+        if (firstBadge < badgeEnd)
+        {
+            auto layout = *vanityLayout;
+            std::vector<QString> activeSlots;
+            for (size_t i = firstBadge; i < badgeEnd; ++i)
+            {
+                const auto slot = vanity::detail::badgeOrderSlot(
+                    ovtvBadgeSlot(*displayElements[i], generatedSlots));
+                if (!slot.isEmpty())
+                {
+                    activeSlots.push_back(slot);
+                }
+            }
+            vanity::detail::appendMissingBadgeKeys(layout, activeSlots);
+
+            QHash<QString, int> requestedRanks;
+            for (int index = 0; index < static_cast<int>(layout.order.size());
+                 ++index)
+            {
+                requestedRanks.insert(layout.order.at(index), index);
+            }
+            const auto customRankCount = requestedRanks.size();
+            const auto defaultRank = [](const QString &slot) {
+                static constexpr std::array<QStringView, 16> order{
+                    u"ta", u"ts", u"tv", u"tp", u"c",  u"ff", u"fa", u"bt",
+                    u"bl", u"jc", u"wy", u"bh", u"m",  u"7",  u"hc", u"hs",
+                };
+                return static_cast<int>(
+                    std::ranges::find(order, slot) - order.begin());
+            };
+            std::stable_sort(
+                displayElements.begin() + static_cast<ptrdiff_t>(firstBadge),
+                displayElements.begin() + static_cast<ptrdiff_t>(badgeEnd),
+                [&](const MessageElement *left, const MessageElement *right) {
+                    const auto leftSlot = vanity::detail::badgeOrderSlot(
+                        ovtvBadgeSlot(*left, generatedSlots));
+                    const auto rightSlot = vanity::detail::badgeOrderSlot(
+                        ovtvBadgeSlot(*right, generatedSlots));
+                    if (leftSlot.isEmpty() || rightSlot.isEmpty())
+                    {
+                        return leftSlot.isEmpty() && !rightSlot.isEmpty();
+                    }
+                    const int leftRank = requestedRanks.value(
+                        leftSlot, customRankCount + defaultRank(leftSlot));
+                    const int rightRank = requestedRanks.value(
+                        rightSlot, customRankCount + defaultRank(rightSlot));
+                    return leftRank < rightRank;
+                });
+        }
+    }
 
     std::optional<ClientDetectionMarker> clientMarker;
     if (ctx.preferences != nullptr &&
@@ -287,7 +620,7 @@ void MessageLayout::actuallyLayout(const MessageLayoutContext &ctx)
     }
     bool clientMarkerAdded = false;
 
-    for (const auto &element : this->message_->elements)
+    for (auto *element : displayElements)
     {
         if (hideClientNonce)
         {

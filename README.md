@@ -1,11 +1,11 @@
-<img src="resources/icon.png" alt="Moltorino" width="128">
+<img src="resources/icon.png" alt="Chatterino OV" width="128">
 
-Moltorino
+Chatterino OV
 ============
 
-Moltorino is a fork of [Chatterino7](https://github.com/SevenTV/chatterino7), which is based on [Chatterino 2](https://github.com/Chatterino/chatterino2). It supports Twitch, YouTube, Kick and TikTok chat.
+Chatterino OV is a fork of [Chatterino7](https://github.com/SevenTV/chatterino7), which is based on [Chatterino 2](https://github.com/Chatterino/chatterino2). It supports Twitch, YouTube, Kick and TikTok chat.
 
-### Features of Moltorino
+### Features of Chatterino OV
 
 - YouTube and TikTok accounts, live chat and moderation.
 - Poll and prediction menus for voting, betting and moderation.
@@ -34,13 +34,13 @@ You can join the 7TV community using the link here: <https://discord.com/invite/
 
 ### AVIF Support
 
-When building Moltorino, you might not have access to a static build of `libavif`. In that case, you can define `CHATTERINO_NO_AVIF_PLUGIN` in CMake. If you have `qavif.so` from [kimageformats](https://invent.kde.org/frameworks/kimageformats) installed on your system, Chatterino will pick it up and use AVIF images.
+When building Chatterino OV, you might not have access to a static build of `libavif`. In that case, you can define `CHATTERINO_NO_AVIF_PLUGIN` in CMake. If you have `qavif.so` from [kimageformats](https://invent.kde.org/frameworks/kimageformats) installed on your system, Chatterino will pick it up and use AVIF images.
 
 ### Making Always-on-top work on Wayland
 
 Wayland doesn't support always-on-top for native windows, however some Wayland
 compositors do honor it for XWayland windows. The XWayland backend can be used
-by launching Moltorino with `QT_QPA_PLATFORM=xcb Moltorino7`, however it may break other
+by launching Chatterino OV with `QT_QPA_PLATFORM=xcb ChatterinoOV`, however it may break other
 things (like fractional scaling).
 
 ## Original Chatterino 2 Readme

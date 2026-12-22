@@ -9,7 +9,9 @@
 #include "controllers/accounts/AccountController.hpp"
 #include "controllers/hotkeys/HotkeyController.hpp"
 #include "controllers/recording/ChatRecordingController.hpp"
+#include "providers/ovtv/OvtvAdmin.hpp"
 #include "providers/twitch/TwitchAccount.hpp"
+#include "providers/twitch/TwitchChannel.hpp"
 #include "providers/twitch/TwitchIrcServer.hpp"
 #include "singletons/Resources.hpp"
 #include "singletons/Settings.hpp"
@@ -24,6 +26,7 @@
 #include "widgets/buttons/PixmapButton.hpp"
 #include "widgets/buttons/TitlebarButton.hpp"
 #include "widgets/dialogs/SettingsDialog.hpp"
+#include "widgets/dialogs/StreamPreviewWidget.hpp"
 #include "widgets/dialogs/switcher/QuickSwitcherPopup.hpp"
 #include "widgets/dialogs/UpdateDialog.hpp"
 #include "widgets/dialogs/WelcomeDialog.hpp"
@@ -41,6 +44,10 @@
 #    include <rapidjson/document.h>
 #endif
 
+#ifdef Q_OS_WIN
+#    include <windows.h>
+#endif
+
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDesktopServices>
@@ -48,6 +55,7 @@
 #include <QMenuBar>
 #include <QObject>
 #include <QPalette>
+#include <QTimer>
 #include <QStandardItemModel>
 #include <QVBoxLayout>
 
@@ -101,6 +109,15 @@ Window::Window(WindowType type, QWidget *parent)
                                            this->clearShortcuts();
                                            this->addShortcuts();
                                        });
+    getSettings()->theaterPreviewWindowMode.connect(
+        [this](const QString &, auto) {
+            if (this->theaterActive_)
+            {
+                this->applyTheaterWindowState();
+            }
+        },
+        this->signalHolder_);
+
     if (type == WindowType::Main || type == WindowType::Popup)
     {
         getSettings()->tabDirection.connect(
@@ -138,6 +155,54 @@ bool Window::event(QEvent *event)
                 {
                     split->refreshSelectedYouTube();
                 }
+            }
+            break;
+        }
+
+        case QEvent::WindowStateChange: {
+            // Dragging a maximized or fullscreen theater window restores it.
+            // Leave theater mode the same way the fullscreen button does.
+            if (this->theaterActive_)
+            {
+                QTimer::singleShot(0, this, [this] {
+                    if (!this->theaterActive_ || this->isMinimized())
+                    {
+                        return;
+                    }
+                    if (!this->isMaximized() && !this->isFullScreen())
+                    {
+                        const auto savedGeometry = this->theaterSavedGeometry_;
+                        this->exitTheaterPreview();
+
+                        // Dragging continues after Windows restores the
+                        // maximized window, and that movement would override
+                        // the geometry restored by leaving theater mode.
+                        // Restore it again once the mouse button is released.
+                        if (!savedGeometry.isEmpty() &&
+                            QGuiApplication::mouseButtons().testFlag(
+                                Qt::LeftButton))
+                        {
+                            auto *timer = new QTimer(this);
+                            timer->setInterval(30);
+                            QObject::connect(
+                                timer, &QTimer::timeout, this,
+                                [this, timer, savedGeometry] {
+                                    if (QGuiApplication::mouseButtons().testFlag(
+                                            Qt::LeftButton))
+                                    {
+                                        return;
+                                    }
+                                    timer->stop();
+                                    timer->deleteLater();
+                                    if (!this->theaterActive_)
+                                    {
+                                        this->restoreGeometry(savedGeometry);
+                                    }
+                                });
+                            timer->start();
+                        }
+                    }
+                });
             }
             break;
         }
@@ -267,6 +332,19 @@ void Window::addCustomTitlebarButtons()
     auto *update = this->addTitleBarButton<PixmapButton>([] {});
 
     initMoltorinoUpdateButton(*update, [] {}, this->signalHolder_);
+
+    this->adminLabel_ = this->addTitleBarLabel([] {
+        showOvtvAdminPanel(nullptr);
+    });
+    this->adminLabel_->setText(QStringLiteral("Admin"));
+    this->adminLabel_->setToolTip(QStringLiteral("OVTV admin panel"));
+    this->adminLabel_->setVisible(OvtvAdmin::instance()->isAdmin());
+    QObject::connect(OvtvAdmin::instance(), &OvtvAdmin::changed,
+                     this->adminLabel_, [this] {
+                         this->adminLabel_->setVisible(
+                             OvtvAdmin::instance()->isAdmin());
+                     });
+    OvtvAdmin::instance()->refresh();
 
     this->userLabel_ = this->addTitleBarLabel([this] {
         getApp()->getWindows()->showAccountSelectPopup(
@@ -855,6 +933,250 @@ void Window::onAccountSelected()
             this->userLabel_->setText(user->getUserName());
         }
     }
+}
+
+QString Window::theaterLoginFor(Split *split) const
+{
+    if (split == nullptr)
+    {
+        return {};
+    }
+    auto *twitchChannel =
+        dynamic_cast<TwitchChannel *>(split->getSelectedChannel().get());
+    if (twitchChannel == nullptr || twitchChannel->isEmpty())
+    {
+        return {};
+    }
+    return twitchChannel->getName();
+}
+
+bool Window::isTheaterPreview() const
+{
+    return this->theaterActive_;
+}
+
+bool Window::isTheaterSplit(const Split *split) const
+{
+    return this->theaterActive_ && this->theaterSplit_ == split;
+}
+
+void Window::applyTheaterWindowState()
+{
+    const auto mode =
+        getSettings()->theaterPreviewWindowMode.getValue().trimmed().toLower();
+    if (mode == QStringLiteral("fullscreen"))
+    {
+        this->showFullScreen();
+    }
+    else
+    {
+        if (this->isFullScreen())
+        {
+            this->showNormal();
+        }
+        this->showMaximized();
+    }
+}
+
+void Window::toggleTheaterPreview(Split *split)
+{
+    if (this->theaterActive_)
+    {
+        this->exitTheaterPreview();
+        return;
+    }
+    if (this->theaterLoginFor(split).isEmpty())
+    {
+        return;
+    }
+    this->enterTheaterPreview(split, true);
+}
+
+void Window::enterTheaterPreview(Split *split, bool applyWindowState)
+{
+    const auto login = this->theaterLoginFor(split);
+    if (login.isEmpty())
+    {
+        return;
+    }
+
+    if (!this->theaterActive_ && applyWindowState)
+    {
+        this->theaterSavedGeometry_ = this->saveGeometry();
+        this->applyTheaterWindowState();
+    }
+
+    if (this->theaterPreview_ == nullptr)
+    {
+        this->theaterPreview_ = new StreamPreviewWidget(this);
+        this->theaterPreview_->setResizeHandleVisible(false);
+        this->theaterPreview_->setMinimumSize(0, 0);
+        this->theaterPreview_->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        this->theaterPreview_->setSizePolicy(QSizePolicy::Expanding,
+                                             QSizePolicy::Expanding);
+    }
+
+    if (this->theaterSplit_ && this->theaterSplit_ != split)
+    {
+        this->theaterSplit_->setTheaterDrawerHidden(false);
+    }
+
+    this->theaterSplit_ = split;
+    this->theaterActive_ = true;
+    split->setTheaterDrawerHidden(true);
+
+    this->theaterPreview_->setChannelLogin(login);
+    if (!this->theaterPreview_->isPlaying())
+    {
+        this->theaterPreview_->start();
+    }
+    this->setTheaterPreviewWidget(this->theaterPreview_);
+    this->theaterPreview_->syncGeometry();
+
+    // Rearranging the theater layout can recalculate the window frame.
+    // Reapply F11 fullscreen afterwards so the client area covers the monitor.
+    if (this->theaterActive_ &&
+        getSettings()->theaterPreviewWindowMode.getValue().trimmed().toLower() ==
+            QStringLiteral("fullscreen"))
+    {
+        this->applyTheaterWindowState();
+#ifdef Q_OS_WIN
+        if (const auto hwnd = reinterpret_cast<HWND>(this->winId()))
+        {
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                             SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+#endif
+    }
+
+    if (split != nullptr)
+    {
+        split->refreshTheaterButton();
+    }
+}
+
+void Window::exitTheaterPreview()
+{
+    if (!this->theaterActive_)
+    {
+        return;
+    }
+
+    this->theaterActive_ = false;
+
+    if (this->theaterPreview_ != nullptr)
+    {
+        this->theaterPreview_->stop();
+    }
+    this->setTheaterPreviewWidget(nullptr);
+
+    if (this->theaterPreview_ != nullptr)
+    {
+        this->theaterPreview_->hide();
+        this->theaterPreview_->deleteLater();
+        this->theaterPreview_ = nullptr;
+    }
+
+    if (this->theaterSplit_)
+    {
+        this->theaterSplit_->setTheaterDrawerHidden(false);
+        this->theaterSplit_->refreshTheaterButton();
+    }
+    this->theaterSplit_.clear();
+
+    if (!this->theaterSavedGeometry_.isEmpty())
+    {
+        this->restoreGeometry(this->theaterSavedGeometry_);
+    }
+    this->theaterSavedGeometry_.clear();
+}
+
+void Window::syncTheaterToSelectedSplit()
+{
+    if (!this->theaterActive_ || this->isMinimized())
+    {
+        return;
+    }
+
+    Split *selected = nullptr;
+    if (auto *page = this->notebook_->getSelectedPage())
+    {
+        selected = page->getSelectedSplit();
+        if (selected == nullptr)
+        {
+            const auto splits = page->getSplits();
+            if (!splits.empty())
+            {
+                selected = splits.front();
+            }
+        }
+    }
+
+    if (selected == nullptr || !selected->isVisible())
+    {
+        return;
+    }
+    if (selected == this->theaterSplit_)
+    {
+        this->theaterChannelChanged(selected);
+        return;
+    }
+
+    if (this->theaterLoginFor(selected).isEmpty())
+    {
+        this->exitTheaterPreview();
+        return;
+    }
+
+    if (this->theaterSplit_)
+    {
+        this->theaterSplit_->refreshTheaterButton();
+    }
+    this->enterTheaterPreview(selected, false);
+}
+
+void Window::theaterSplitHidden(Split *split)
+{
+    if (!this->theaterActive_ || this->theaterSplit_ != split ||
+        this->theaterSyncQueued_)
+    {
+        return;
+    }
+    this->theaterSyncQueued_ = true;
+    QTimer::singleShot(0, this, [this] {
+        this->theaterSyncQueued_ = false;
+        this->syncTheaterToSelectedSplit();
+    });
+}
+
+void Window::theaterSplitShown(Split *split)
+{
+    Q_UNUSED(split);
+    if (!this->theaterActive_ || this->theaterSyncQueued_)
+    {
+        return;
+    }
+    this->theaterSyncQueued_ = true;
+    QTimer::singleShot(0, this, [this] {
+        this->theaterSyncQueued_ = false;
+        this->syncTheaterToSelectedSplit();
+    });
+}
+
+void Window::theaterChannelChanged(Split *split)
+{
+    if (!this->isTheaterSplit(split) || this->theaterPreview_ == nullptr)
+    {
+        return;
+    }
+    const auto login = this->theaterLoginFor(split);
+    if (login.isEmpty())
+    {
+        this->exitTheaterPreview();
+        return;
+    }
+    this->theaterPreview_->setChannelLogin(login);
 }
 
 }

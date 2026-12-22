@@ -109,6 +109,7 @@ private:
     SvgButton *manageChannelButton_{};
     SvgButton *moderationButton_{};
     SvgButton *previewButton_{};
+    SvgButton *previewFullscreenButton_{};
     SvgButton *chattersButton_{};
     DrawnButton *addButton_{};
     AutoModReviewBar *autoModReviewBar_{};

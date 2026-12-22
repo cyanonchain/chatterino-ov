@@ -627,7 +627,7 @@ struct Writer::Impl {
         if (!session->lock->tryLock())
         {
             throw std::runtime_error(
-                "This recording is open in another Moltorino process.");
+                "This recording is open in another Chatterino OV process.");
         }
         session->openDatabase();
         if (fresh)
@@ -1239,7 +1239,7 @@ struct Writer::Impl {
             const auto format = session.metadata.value("format").toString();
             if (format == "text")
             {
-                write(file, "# Moltorino chat recording\n# " +
+                write(file, "# Chatterino OV chat recording\n# " +
                                 json(session.metadata) + "\n");
                 QSqlQuery query(session.db);
                 query.setForwardOnly(true);

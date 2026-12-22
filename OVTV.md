@@ -1,4 +1,4 @@
-# OVTV in Moltorino
+# OVTV in Chatterino OV
 
 Open a Twitch channel while logged in and use `/vanity` → **OVTV**.
 Type part of a cosmetic name in a selector, then choose a match to preview it.
@@ -19,9 +19,11 @@ channel-specific FFZ badges still come from Twitch/FFZ. Additional badge
 replicas are cosmetic, not proof of a role. Aliases do not change the target
 of profile links or moderation actions.
 
-The client fetches public profiles at startup, every 60 seconds, and after
-a confirmed write. Names and badge elements are built when a message arrives;
-older messages are not rewritten.
+The client fetches public profiles at startup, every 30 seconds, and after
+a confirmed write. Unchanged responses use the profile list's ETag and return
+HTTP 304, so routine checks do not download the list again. When profiles
+change, or a new user publishes cosmetics, messages already in chat update
+their OVTV display names, paints, and badges.
 
 ## API operator
 

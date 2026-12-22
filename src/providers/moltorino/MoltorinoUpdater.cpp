@@ -507,7 +507,7 @@ void MoltorinoUpdater::fetchMetadata(bool userInitiated, int generation)
             {
                 this->finishError(
                     generation,
-                    "This update needs a newer version of Moltorino's updater.",
+                    "This update needs a newer version of Chatterino OV's updater.",
                     userInitiated);
                 return;
             }
@@ -903,7 +903,7 @@ bool MoltorinoUpdater::restartApplication(
     if (program.isEmpty())
     {
         this->setStatus(MoltorinoUpdateStatus::Error,
-                        "Moltorino could not resolve its executable path.");
+                        "Chatterino OV could not resolve its executable path.");
         this->showUpdateDialog();
         return false;
     }
@@ -1235,7 +1235,7 @@ void MoltorinoUpdater::showFullChangelog()
                            ? Version::instance().internalVersion()
                            : this->targetBuild();
     QMessageBox::information(
-        QApplication::activeWindow(), "Moltorino Changelog",
+        QApplication::activeWindow(), "Chatterino OV Changelog",
         QString("No changelog is available for %1.")
             .arg(build.toHtmlEscaped()));
 }
@@ -1277,23 +1277,23 @@ QString MoltorinoUpdater::statusText() const
         case MoltorinoUpdateStatus::Disabled:
             return "Automatic updates are unavailable in this build.";
         case MoltorinoUpdateStatus::Idle:
-            return "Moltorino checks for updates quietly in the background.";
+            return "Chatterino OV checks for updates quietly in the background.";
         case MoltorinoUpdateStatus::Checking:
-            return "Checking for a Moltorino update...";
+            return "Checking for a Chatterino OV update...";
         case MoltorinoUpdateStatus::Downloading:
             return QString("Downloading the %1... %2%")
                 .arg(this->isRollback() ? "rollback" : "update")
                 .arg(this->progress_);
         case MoltorinoUpdateStatus::Ready:
             return this->isRollback()
-                       ? "The rollback is downloaded and will install when Moltorino closes."
-                       : "The update is downloaded and will install when Moltorino closes.";
+                       ? "The rollback is downloaded and will install when Chatterino OV closes."
+                       : "The update is downloaded and will install when Chatterino OV closes.";
         case MoltorinoUpdateStatus::Applying:
             return this->isRollback()
-                       ? "Moltorino will finish rolling back after it closes."
-                       : "Moltorino will finish updating after it closes.";
+                       ? "Chatterino OV will finish rolling back after it closes."
+                       : "Chatterino OV will finish updating after it closes.";
         case MoltorinoUpdateStatus::UpToDate:
-            return "Moltorino is up to date.";
+            return "Chatterino OV is up to date.";
         case MoltorinoUpdateStatus::Error:
             return this->errorMessage_.isEmpty()
                        ? "The update could not be prepared."

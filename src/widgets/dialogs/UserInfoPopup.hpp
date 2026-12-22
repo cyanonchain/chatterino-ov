@@ -156,6 +156,9 @@ private:
     void maybeLoadMoreUsercardMessagesFromScroll();
     void fetchMoreUsercardMessages(int emptyPageSkipsLeft,
                                    bool enableLazyLoadOnSuccess);
+    void loadUsercardMessagesFromLogs();
+    void insertUsercardLogMessages(const std::vector<MessagePtr> &messages);
+    void restoreUsercardLogMessages();
     void updateNotes();
     void refreshSevenTVUserButtonVisibility();
     void resetNameHistory();
@@ -183,6 +186,7 @@ private:
     void setTargetLocallyHidden(bool hidden);
     void setTargetIgnoringHighlights(bool ignored);
     void refreshLocalUserActions();
+    void refreshOvtvAdminAction();
     QString highlightIdentity() const;
     QString notesUserKey() const;
     MessagePlatform targetMessagePlatform() const;
@@ -254,6 +258,7 @@ private:
 
     QString userName_;
     QString userId_;
+    QSet<QString> sevenTvPaintLookups_;
     QString platformHandle_;
     QString platformRoles_;
     MessagePtr identityMessageFallback_;
@@ -285,6 +290,7 @@ private:
     bool usercardMessagesHasNextPage_ = true;
     bool usercardMessagesLazyLoadEnabled_ = false;
     bool usercardMessagesAuthRequired_ = false;
+    std::vector<MessagePtr> usercardLoadedLogMessages_;
 
     QString kickUserSlug_;
     QPointer<QWidget> moderationReasonPopup_;
@@ -364,6 +370,8 @@ private:
         QWidget *identityBadges = nullptr;
         QWidget *identityPaintRow = nullptr;
         QWidget *identityPaint = nullptr;
+        QWidget *identityOvtvPaintRow = nullptr;
+        QWidget *identityOvtvPaint = nullptr;
         DrawnButton *userActions = nullptr;
 
         LiveIndicator *liveIndicator = nullptr;
@@ -390,6 +398,7 @@ private:
         LabelButton *blockActionLabel = nullptr;
         LabelButton *hideActionLabel = nullptr;
         LabelButton *ignoreHighlightsActionLabel = nullptr;
+        LabelButton *ovtvAdminActionLabel = nullptr;
         LabelButton *crossBanActionLabel = nullptr;
         LabelButton *crossUnbanActionLabel = nullptr;
         QPushButton *followButton = nullptr;

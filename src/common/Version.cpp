@@ -17,7 +17,7 @@ using namespace Qt::Literals::StringLiterals;
 
 Version::Version()
     : version_(QStringLiteral(MOLTORINO_VERSION))
-    , internalVersion_("M" + this->version_)
+    , internalVersion_("v" + this->version_)
     , commitHash_(QStringLiteral(CHATTERINO_GIT_HASH))
     , fullCommit_(QStringLiteral(CHATTERINO_GIT_COMMIT))
     , isModified_(CHATTERINO_GIT_MODIFIED == 1)

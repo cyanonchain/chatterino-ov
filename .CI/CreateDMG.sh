@@ -30,7 +30,7 @@ if [ -n "$MACOS_CODESIGN_CERTIFICATE" ]; then
 fi
 
 echo "Running dmgbuild.."
-dmgbuild --settings ./../.CI/dmg-settings.py -D app="./${_app_bundle}" Moltorino "$OUTPUT_DMG_PATH"
+dmgbuild --settings ./../.CI/dmg-settings.py -D app="./${_app_bundle}" "Chatterino OV" "$OUTPUT_DMG_PATH"
 echo "Done!"
 
 if [ -n "$MACOS_CODESIGN_CERTIFICATE" ]; then

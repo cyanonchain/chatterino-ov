@@ -36,8 +36,15 @@ struct Page {
     bool hasMoreResults{};
 };
 
+struct RawMessage {
+    QString raw;
+    QString id;
+    QDateTime timestamp;
+};
+
 using PeriodsCallback = std::function<void(QVector<Period>)>;
 using PageCallback = std::function<void(Page)>;
+using RawMessagesCallback = std::function<void(QVector<RawMessage>)>;
 using AnchorCallback = std::function<void(QString)>;
 using ErrorCallback = std::function<void(QString)>;
 using ContinueCallback = std::function<bool()>;
@@ -47,6 +54,13 @@ void loadAvailablePeriods(const QString &channel, const QString &user,
 void loadPeriod(const QString &channel, const QString &user,
                 const Period &period, PageCallback onSuccess,
                 ErrorCallback onError, ContinueCallback shouldContinue = {});
+// Loads raw IRC messages from the log service that fall within [from, to).
+// Results are returned oldest first.
+void loadRawMessagesBetween(const QString &channel, const QString &user,
+                            const QDateTime &from, const QDateTime &to,
+                            RawMessagesCallback onSuccess,
+                            ErrorCallback onError,
+                            ContinueCallback shouldContinue = {});
 void search(const QString &channel, const QString &user, const QString &query,
             qsizetype offset, PageCallback onSuccess, ErrorCallback onError,
             ContinueCallback shouldContinue = {});

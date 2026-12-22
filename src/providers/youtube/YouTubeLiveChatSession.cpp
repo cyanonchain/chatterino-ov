@@ -333,7 +333,7 @@ bool YouTubeLiveChatSession::processLine(const QByteArray &line)
         !document.isObject())
     {
         this->runtime_->parserError =
-            u"Moltorino returned malformed YouTube chat data: "_s +
+            u"Chatterino OV returned malformed YouTube chat data: "_s +
             parseError.errorString();
         return false;
     }
@@ -346,7 +346,7 @@ void YouTubeLiveChatSession::processFrame(const QJsonObject &frame)
     if (frame.value("v").toInt() != 1)
     {
         this->runtime_->parserError =
-            u"Moltorino returned an unsupported YouTube stream protocol."_s;
+            u"Chatterino OV returned an unsupported YouTube stream protocol."_s;
         return;
     }
 
@@ -499,7 +499,7 @@ void YouTubeLiveChatSession::streamFinished(QNetworkReply *reply)
 
     this->scheduleReconnect(
         networkError == QNetworkReply::NoError
-            ? u"Moltorino closed the YouTube chat stream."_s
+            ? u"Chatterino OV closed the YouTube chat stream."_s
             : detail,
         serverDelay);
 }

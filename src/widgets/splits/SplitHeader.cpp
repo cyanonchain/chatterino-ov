@@ -695,6 +695,18 @@ void SplitHeader::initializeLayout()
     this->previewButton_->setAccessibleName("Preview");
     this->previewButton_->hide();
 
+    this->previewFullscreenButton_ = new SvgButton(
+        {
+            .dark = ":/buttons/previewFullscreen-darkMode.svg",
+            .light = ":/buttons/previewFullscreen-lightMode.svg",
+        },
+        this, {4, 4});
+    this->previewFullscreenButton_->setToolTip(
+        QStringLiteral("Fullscreen preview"));
+    this->previewFullscreenButton_->setAccessibleName(
+        QStringLiteral("Fullscreen preview"));
+    this->previewFullscreenButton_->hide();
+
     this->chattersButton_ = new SvgButton(
         {
             .dark = ":/buttons/chatters-darkMode.svg",
@@ -728,6 +740,8 @@ void SplitHeader::initializeLayout()
         makeWidget<BaseWidget>([](auto w) {
             w->setScaleIndependentSize(8, 4);
         }),
+        // fullscreen theater preview (left of "streamer (live)")
+        this->previewFullscreenButton_,
         // title
         this->titleLabel_ = makeWidget<Label>([](auto w) {
             w->setSizePolicy(QSizePolicy::MinimumExpanding,
@@ -853,6 +867,12 @@ void SplitHeader::initializeLayout()
                          this->split_->toggleInlineStreamPreview();
                          this->updateIcons();
                      });
+
+    QObject::connect(
+        this->previewFullscreenButton_, &Button::leftClicked, this, [this]() {
+            this->split_->toggleTheaterPreview();
+            this->updateIcons();
+        });
 
     QObject::connect(this->chattersButton_, &Button::leftClicked, this,
                      [this]() {
@@ -1664,6 +1684,7 @@ void SplitHeader::scaleChangedEvent(float scale)
     this->moderationButton_->setFixedWidth(w);
     this->recordingButton_->setFixedWidth(w);
     this->previewButton_->setFixedWidth(w);
+    this->previewFullscreenButton_->setFixedWidth(w);
     this->chattersButton_->setFixedWidth(w);
     this->sharedChatButton_->setMaximumWidth(int(104 * scale));
 
@@ -2414,10 +2435,18 @@ void SplitHeader::updateIcons()
                                                   : QStringLiteral("Preview"));
             this->previewButton_->setAccessibleName(this->previewButton_->toolTip());
             this->previewButton_->show();
+            const auto theater = this->split_->isTheaterPreview();
+            this->previewFullscreenButton_->setToolTip(
+                theater ? QStringLiteral("Exit fullscreen preview")
+                        : QStringLiteral("Fullscreen preview"));
+            this->previewFullscreenButton_->setAccessibleName(
+                this->previewFullscreenButton_->toolTip());
+            this->previewFullscreenButton_->show();
         }
         else
         {
             this->previewButton_->hide();
+            this->previewFullscreenButton_->hide();
         }
 
         if (canShowChatterList(this->split_->getChannel()))
@@ -2435,6 +2464,7 @@ void SplitHeader::updateIcons()
         this->manageChannelButton_->hide();
         this->moderationButton_->hide();
         this->previewButton_->hide();
+        this->previewFullscreenButton_->hide();
         this->chattersButton_->hide();
     }
 }

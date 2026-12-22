@@ -18,6 +18,7 @@
 #include "messages/Message.hpp"
 #include "providers/emoji/Emojis.hpp"
 #include "providers/pronouns/Pronouns.hpp"
+#include "providers/ovtv/OvtvCosmetics.hpp"
 #include "providers/seventv/SeventvPaints.hpp"
 #include "providers/twitch/TwitchEmotes.hpp"
 #include "providers/twitch/TwitchUser.hpp"
@@ -1726,7 +1727,35 @@ TextElement::TextElement(QStringList &&words, MessageElementFlags flags,
 void TextElement::addToContainer(MessageLayoutContainer &container,
                                  const MessageLayoutContext &ctx)
 {
-    const auto words = this->words();
+    auto words = this->words();
+    if (this->getFlags().has(MessageElementFlag::OvtvDisplayName) &&
+        ctx.message.platform == MessagePlatform::AnyOrTwitch)
+    {
+        const auto link = this->getLink();
+        const bool reply =
+            this->getFlags().has(MessageElementFlag::RepliedMessage);
+        const QString login = reply ? link.value : ctx.message.loginName;
+        const QString uid = reply ? QString{} : ctx.message.userID;
+        if (const auto profile =
+                OvtvCosmetics::instance()->findLogin(login, uid);
+            profile && !profile->displayName.isEmpty() && !words.isEmpty())
+        {
+            QString original = words.join(u' ');
+            QString prefix;
+            QString suffix;
+            if (reply && original.startsWith(u'@'))
+            {
+                prefix = QStringLiteral("@");
+                original.remove(0, 1);
+            }
+            if (original.endsWith(u':'))
+            {
+                suffix = QStringLiteral(":");
+            }
+            words = (prefix + profile->displayName + suffix)
+                        .split(u' ', Qt::KeepEmptyParts);
+        }
+    }
     this->addWordsToContainer(words, container, ctx);
 }
 

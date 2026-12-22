@@ -10,6 +10,9 @@
 #include <pajlada/signals/signal.hpp>
 #include <pajlada/signals/signalholder.hpp>
 
+#include <QByteArray>
+#include <QPointer>
+
 namespace chatterino {
 
 class PixmapButton;
@@ -18,6 +21,8 @@ class Theme;
 class UpdateDialog;
 class SplitNotebook;
 class Channel;
+class Split;
+class StreamPreviewWidget;
 
 /**
  * @exposeenum c2.WindowType
@@ -33,6 +38,13 @@ public:
 
     WindowType getType();
     SplitNotebook &getNotebook();
+
+    void toggleTheaterPreview(Split *split);
+    bool isTheaterPreview() const;
+    bool isTheaterSplit(const Split *split) const;
+    void theaterSplitHidden(Split *split);
+    void theaterSplitShown(Split *split);
+    void theaterChannelChanged(Split *split);
 
     pajlada::Signals::NoArgSignal closed;
 
@@ -51,16 +63,30 @@ private:
     void onAccountSelected();
     void addMenuBar();
 
+    void enterTheaterPreview(Split *split, bool applyWindowState);
+    void exitTheaterPreview();
+    void applyTheaterWindowState();
+    void syncTheaterToSelectedSplit();
+    QString theaterLoginFor(Split *split) const;
+
     WindowType type_;
 
     SplitNotebook *notebook_;
     LabelButton *userLabel_ = nullptr;
+    LabelButton *adminLabel_ = nullptr;
     std::shared_ptr<UpdateDialog> updateDialogHandle_;
 
     pajlada::Signals::SignalHolder signalHolder_;
 
     PixmapButton *streamerModeTitlebarIcon_ = nullptr;
     void updateStreamerModeIcon();
+
+    bool theaterActive_ = false;
+    bool theaterSyncQueued_ = false;
+    QByteArray theaterSavedGeometry_;
+    QPointer<Split> theaterSplit_;
+    StreamPreviewWidget *theaterPreview_ = nullptr;
+    bool theaterDrawerWasOpen_ = false;
 
     friend class Notebook;
 };

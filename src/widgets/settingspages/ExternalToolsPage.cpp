@@ -173,8 +173,9 @@ void ExternalToolsPage::initLayout(GeneralPageView &layout)
     {
         layout.addTitle("Live preview");
         layout.addDescription(
-            "Twitch embed is the default and opens immediately. Streamlink "
-            "plays the direct stream and uses one playlist proxy at a time.");
+            "Twitch embed is the default and opens immediately (with bundled "
+            "TwitchAdSolutions video-swap-new). Streamlink plays the direct "
+            "stream and uses one playlist proxy at a time.");
 
         SettingWidget::dropdown(
             "Player", s.previewPlayer,

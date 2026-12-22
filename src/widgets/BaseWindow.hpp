@@ -60,6 +60,10 @@ public:
     QWidget *getLayoutContainer();
     bool hasCustomWindowFrame() const;
 
+    /// Places the preview on the left and moves the title bar plus content
+    /// into the right column. Passing nullptr restores the normal layout.
+    void setTheaterPreviewWidget(QWidget *preview);
+
     template <typename T>
     T *addTitleBarButton(std::function<void()> onClicked, auto &&...args)
     {
@@ -188,6 +192,10 @@ private:
         QWidget *layoutBase = nullptr;
         std::vector<Button *> buttons;
     } ui_;
+
+    QWidget *theaterRow_ = nullptr;
+    QWidget *theaterRightColumn_ = nullptr;
+    QWidget *titlebarContainer_ = nullptr;
 
     QPoint lastBoundsCheckPosition_;
 

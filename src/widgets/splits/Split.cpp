@@ -40,6 +40,7 @@
 #include "widgets/dialogs/SelectChannelDialog.hpp"
 #include "widgets/dialogs/SelectChannelFiltersDialog.hpp"
 #include "widgets/dialogs/StreamPreviewWidget.hpp"
+#include "widgets/Window.hpp"
 #include "widgets/dialogs/UserInfoPopup.hpp"
 #include "widgets/helper/AutoModReviewBar.hpp"
 #include "widgets/helper/ChannelView.hpp"
@@ -75,6 +76,7 @@
 #include <QPropertyAnimation>
 #include <QSet>
 #include <QVector>
+#include <QHBoxLayout>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -571,7 +573,15 @@ void Split::hideEvent(QHideEvent *event)
     {
         this->overlay_->hide();
     }
-    this->closeInlineStreamPreview();
+    if (auto *window = qobject_cast<Window *>(this->window());
+        window != nullptr && window->isTheaterSplit(this))
+    {
+        window->theaterSplitHidden(this);
+    }
+    else
+    {
+        this->closeInlineStreamPreview();
+    }
 
     this->view_->unpause(PauseReason::KeyboardModifier);
 
@@ -1722,10 +1732,20 @@ void Split::showEvent(QShowEvent *event)
     BaseWidget::showEvent(event);
     this->scheduleDeferredTwitchRefresh(!shouldUseColdTwitchFeatureDelay());
     this->refreshSelectedYouTube();
+
+    if (auto *window = qobject_cast<Window *>(this->window()))
+    {
+        window->theaterSplitShown(this);
+    }
 }
 
 Split::~Split()
 {
+    if (auto *window = qobject_cast<Window *>(this->window());
+        window != nullptr && window->isTheaterSplit(this))
+    {
+        window->theaterSplitHidden(this);
+    }
     activityfeed::Feed::layoutChanged();
     if (auto *app = tryGetApp(); app && app->getChatAutomations())
     {
@@ -2773,6 +2793,11 @@ void Split::setChannel(IndirectChannel newChannel)
         this->header_->updateRoomModes();
     }
 
+    if (auto *window = qobject_cast<Window *>(this->window()))
+    {
+        window->theaterChannelChanged(this);
+    }
+
     if (this->hasInlineStreamPreview())
     {
         if (auto *twitchChannel = dynamic_cast<TwitchChannel *>(
@@ -3172,6 +3197,28 @@ void Split::openWithCustomScheme()
     }
 }
 
+void Split::ensureStreamPreviewWidget()
+{
+    this->ensureHeader();
+    if (this->streamPreview_ != nullptr)
+    {
+        return;
+    }
+
+    this->streamPreview_ = new StreamPreviewWidget(this);
+    this->streamPreview_->setSizePolicy(QSizePolicy::Expanding,
+                                        QSizePolicy::Fixed);
+    this->streamPreview_->setMaximumHeight(0);
+    this->streamPreview_->hide();
+    QObject::connect(this->streamPreview_, &StreamPreviewWidget::heightChanged,
+                     this, [this](int height) {
+                         if (!this->theaterMode_)
+                         {
+                             this->streamPreviewHeight_ = height;
+                         }
+                     });
+}
+
 void Split::toggleInlineStreamPreview()
 {
     auto *twitchChannel =
@@ -3181,43 +3228,40 @@ void Split::toggleInlineStreamPreview()
         return;
     }
 
+    if (this->isTheaterPreview())
+    {
+        if (auto *window = qobject_cast<Window *>(this->window()))
+        {
+            window->toggleTheaterPreview(this);
+        }
+        return;
+    }
+
     if (this->hasInlineStreamPreview())
     {
         this->closeInlineStreamPreview();
         return;
     }
 
-    this->ensureHeader();
-    if (this->streamPreview_ == nullptr)
+    this->ensureStreamPreviewWidget();
+
+    // Sit directly under the "(channel) - (live)" header, above chat.
+    const auto headerIndex = this->vbox_->indexOf(this->header_);
+    const auto expectedIndex = headerIndex >= 0 ? headerIndex + 1 : 0;
+    const auto previewIndex = this->vbox_->indexOf(this->streamPreview_);
+    if (previewIndex < 0)
     {
-        this->streamPreview_ = new StreamPreviewWidget(this);
-        this->streamPreview_->setSizePolicy(QSizePolicy::Expanding,
-                                            QSizePolicy::Fixed);
-        this->streamPreview_->setMaximumHeight(0);
-        this->streamPreview_->hide();
-        QObject::connect(this->streamPreview_,
-                         &StreamPreviewWidget::heightChanged, this,
-                         [this](int height) {
-                             this->streamPreviewHeight_ = height;
-                         });
-        // Sit directly under the "(channel) - (live)" header, above chat.
-        const auto headerIndex = this->vbox_->indexOf(this->header_);
-        this->vbox_->insertWidget(headerIndex >= 0 ? headerIndex + 1 : 0,
-                                  this->streamPreview_);
+        this->vbox_->insertWidget(expectedIndex, this->streamPreview_);
     }
-    else
+    else if (previewIndex != expectedIndex)
     {
-        // Keep the drawer under the header if the layout was rebuilt.
-        const auto headerIndex = this->vbox_->indexOf(this->header_);
-        const auto previewIndex = this->vbox_->indexOf(this->streamPreview_);
-        const auto expectedIndex = headerIndex >= 0 ? headerIndex + 1 : 0;
-        if (previewIndex != expectedIndex)
-        {
-            this->vbox_->removeWidget(this->streamPreview_);
-            this->vbox_->insertWidget(expectedIndex, this->streamPreview_);
-        }
+        this->vbox_->removeWidget(this->streamPreview_);
+        this->vbox_->insertWidget(expectedIndex, this->streamPreview_);
     }
 
+    this->streamPreview_->setResizeHandleVisible(true);
+    this->streamPreview_->setSizePolicy(QSizePolicy::Expanding,
+                                        QSizePolicy::Fixed);
     this->streamPreview_->setChannelLogin(twitchChannel->getName());
     const auto targetHeight =
         this->streamPreviewHeight_ > 0
@@ -3227,6 +3271,13 @@ void Split::toggleInlineStreamPreview()
     this->streamPreviewHeight_ = targetHeight;
     this->streamPreview_->setMinimumHeight(0);
     this->streamPreview_->setMaximumHeight(0);
+
+    for (auto *running :
+         this->streamPreview_->findChildren<QAbstractAnimation *>())
+    {
+        running->stop();
+    }
+
     this->streamPreview_->show();
     this->streamPreview_->start();
 
@@ -3238,7 +3289,7 @@ void Split::toggleInlineStreamPreview()
     animation->setEasingCurve(QEasingCurve::OutCubic);
     QObject::connect(animation, &QPropertyAnimation::finished, this,
                      [this, targetHeight] {
-                         if (this->streamPreview_ != nullptr)
+                         if (this->streamPreview_ != nullptr && !this->theaterMode_)
                          {
                              this->streamPreview_->setPreviewHeight(targetHeight);
                          }
@@ -3258,9 +3309,242 @@ bool Split::hasInlineStreamPreview() const
            this->streamPreview_->isPlaying();
 }
 
+bool Split::isTheaterPreview() const
+{
+    auto *window = qobject_cast<Window *>(this->window());
+    return window != nullptr && window->isTheaterSplit(this);
+}
+
+void Split::toggleTheaterPreview()
+{
+    if (auto *window = qobject_cast<Window *>(this->window()))
+    {
+        window->toggleTheaterPreview(this);
+    }
+}
+
+void Split::refreshTheaterButton()
+{
+    if (this->header_ != nullptr)
+    {
+        this->header_->updateIcons();
+    }
+}
+
+void Split::setTheaterDrawerHidden(bool hidden)
+{
+    if (this->streamPreview_ == nullptr)
+    {
+        return;
+    }
+    if (hidden)
+    {
+        this->theaterHadDrawerPreview_ =
+            this->streamPreview_->isVisible() && this->streamPreview_->isPlaying();
+        if (this->theaterHadDrawerPreview_)
+        {
+            this->streamPreview_->stop();
+            this->streamPreview_->hide();
+        }
+        return;
+    }
+    if (this->theaterHadDrawerPreview_)
+    {
+        this->streamPreview_->show();
+        this->streamPreview_->start();
+        this->streamPreview_->syncGeometry();
+    }
+    this->theaterHadDrawerPreview_ = false;
+}
+
+void Split::enterTheaterPreview()
+{
+    auto *twitchChannel =
+        dynamic_cast<TwitchChannel *>(this->getSelectedChannel().get());
+    if (twitchChannel == nullptr || twitchChannel->isEmpty() ||
+        this->theaterMode_)
+    {
+        return;
+    }
+
+    this->ensureStreamPreviewWidget();
+    this->theaterHadDrawerPreview_ = this->hasInlineStreamPreview();
+
+    auto &main = getApp()->getWindows()->getMainWindow();
+    this->theaterSavedWindowGeometry_ = main.saveGeometry();
+    main.showMaximized();
+
+    // Pull the preview out of the drawer slot if it was already open.
+    if (this->vbox_->indexOf(this->streamPreview_) >= 0)
+    {
+        this->vbox_->removeWidget(this->streamPreview_);
+    }
+
+    this->theaterBody_ = new QWidget(this);
+    auto *row = new QHBoxLayout(this->theaterBody_);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+
+    this->theaterChatColumn_ = new QWidget(this->theaterBody_);
+    auto *chatLayout = new QVBoxLayout(this->theaterChatColumn_);
+    chatLayout->setContentsMargins(0, 0, 0, 0);
+    chatLayout->setSpacing(0);
+
+    // Move everything under the header into the right-hand chat column.
+    QList<QWidget *> moved;
+    for (int i = 0; i < this->vbox_->count(); ++i)
+    {
+        auto *item = this->vbox_->itemAt(i);
+        auto *widget = item != nullptr ? item->widget() : nullptr;
+        if (widget == nullptr || widget == this->header_ ||
+            widget == this->theaterBody_)
+        {
+            continue;
+        }
+        moved.append(widget);
+    }
+    for (auto *widget : moved)
+    {
+        this->vbox_->removeWidget(widget);
+        chatLayout->addWidget(widget, widget == this->view_ ? 1 : 0);
+    }
+
+    this->streamPreview_->setParent(this->theaterBody_);
+    this->streamPreview_->setResizeHandleVisible(false);
+    this->streamPreview_->setMinimumHeight(0);
+    this->streamPreview_->setMaximumHeight(QWIDGETSIZE_MAX);
+    this->streamPreview_->setSizePolicy(QSizePolicy::Expanding,
+                                        QSizePolicy::Expanding);
+    this->streamPreview_->setChannelLogin(twitchChannel->getName());
+    this->streamPreview_->show();
+    this->streamPreview_->start();
+
+    // Video left / chat right, roughly matching a browser + Chatterino setup.
+    row->addWidget(this->streamPreview_, 3);
+    row->addWidget(this->theaterChatColumn_, 1);
+
+    const auto headerIndex = this->vbox_->indexOf(this->header_);
+    this->vbox_->insertWidget(headerIndex >= 0 ? headerIndex + 1 : 0,
+                              this->theaterBody_, 1);
+
+    this->theaterMode_ = true;
+    this->streamPreview_->syncGeometry();
+
+    if (this->header_ != nullptr)
+    {
+        this->header_->updateIcons();
+    }
+}
+
+void Split::exitTheaterPreview()
+{
+    if (!this->theaterMode_)
+    {
+        return;
+    }
+
+    auto *row = this->theaterBody_ != nullptr
+                    ? qobject_cast<QHBoxLayout *>(this->theaterBody_->layout())
+                    : nullptr;
+    auto *chatLayout =
+        this->theaterChatColumn_ != nullptr
+            ? qobject_cast<QVBoxLayout *>(this->theaterChatColumn_->layout())
+            : nullptr;
+
+    if (row != nullptr && this->streamPreview_ != nullptr)
+    {
+        row->removeWidget(this->streamPreview_);
+    }
+
+    // Restore chat widgets under the header.
+    QList<QWidget *> chatWidgets;
+    if (chatLayout != nullptr)
+    {
+        for (int i = 0; i < chatLayout->count(); ++i)
+        {
+            auto *item = chatLayout->itemAt(i);
+            if (auto *widget = item != nullptr ? item->widget() : nullptr)
+            {
+                chatWidgets.append(widget);
+            }
+        }
+    }
+    for (auto *widget : chatWidgets)
+    {
+        chatLayout->removeWidget(widget);
+        this->vbox_->addWidget(widget, widget == this->view_ ? 1 : 0);
+    }
+
+    if (this->theaterBody_ != nullptr)
+    {
+        this->vbox_->removeWidget(this->theaterBody_);
+        this->theaterBody_->deleteLater();
+        this->theaterBody_ = nullptr;
+        this->theaterChatColumn_ = nullptr;
+    }
+
+    this->theaterMode_ = false;
+
+    if (this->streamPreview_ != nullptr)
+    {
+        this->streamPreview_->setParent(this);
+        this->streamPreview_->setResizeHandleVisible(true);
+        this->streamPreview_->setSizePolicy(QSizePolicy::Expanding,
+                                            QSizePolicy::Fixed);
+
+        if (this->theaterHadDrawerPreview_)
+        {
+            const auto headerIndex = this->vbox_->indexOf(this->header_);
+            this->vbox_->insertWidget(headerIndex >= 0 ? headerIndex + 1 : 0,
+                                      this->streamPreview_);
+            const auto height =
+                this->streamPreviewHeight_ > 0
+                    ? this->streamPreviewHeight_
+                    : StreamPreviewWidget::MIN_HEIGHT;
+            this->streamPreview_->setPreviewHeight(height);
+            this->streamPreview_->show();
+            this->streamPreview_->start();
+            this->streamPreview_->syncGeometry();
+        }
+        else
+        {
+            this->streamPreview_->stop();
+            this->streamPreview_->hide();
+            this->streamPreview_->setMaximumHeight(0);
+            this->streamPreview_->setMinimumHeight(0);
+        }
+    }
+
+    auto &main = getApp()->getWindows()->getMainWindow();
+    if (!this->theaterSavedWindowGeometry_.isEmpty())
+    {
+        main.restoreGeometry(this->theaterSavedWindowGeometry_);
+    }
+    this->theaterSavedWindowGeometry_.clear();
+    this->theaterHadDrawerPreview_ = false;
+
+    if (this->header_ != nullptr)
+    {
+        this->header_->updateIcons();
+    }
+}
+
 void Split::closeInlineStreamPreview()
 {
-    if (this->streamPreview_ == nullptr || !this->streamPreview_->isVisible())
+    if (this->isTheaterPreview())
+    {
+        if (auto *window = qobject_cast<Window *>(this->window()))
+        {
+            this->theaterHadDrawerPreview_ = false;
+            window->toggleTheaterPreview(this);
+        }
+        return;
+    }
+
+    // isVisible() is false while an ancestor tab is hidden, which is exactly
+    // when switching tabs hides this split. isHidden() only reflects whether
+    // the preview itself was closed.
+    if (this->streamPreview_ == nullptr || this->streamPreview_->isHidden())
     {
         return;
     }
@@ -3269,6 +3553,26 @@ void Split::closeInlineStreamPreview()
     this->streamPreview_->stop();
     this->streamPreview_->setMinimumHeight(0);
     this->streamPreview_->setMaximumHeight(currentHeight);
+
+    for (auto *running :
+         this->streamPreview_->findChildren<QAbstractAnimation *>())
+    {
+        running->stop();
+    }
+
+    // A hidden tab cannot show the closing animation, and a delayed finish
+    // could hide a preview the user opens again after returning.
+    if (!this->isVisible())
+    {
+        this->streamPreview_->hide();
+        this->streamPreview_->setMaximumHeight(0);
+        this->streamPreview_->setMinimumHeight(0);
+        if (this->header_ != nullptr)
+        {
+            this->header_->updateIcons();
+        }
+        return;
+    }
 
     auto *animation = new QPropertyAnimation(this->streamPreview_, "maximumHeight",
                                              this->streamPreview_);

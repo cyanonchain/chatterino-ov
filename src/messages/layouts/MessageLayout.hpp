@@ -7,6 +7,7 @@
 #include "common/Common.hpp"
 #include "common/FlagsEnum.hpp"
 #include "messages/layouts/MessageLayoutContainer.hpp"
+#include "messages/MessageElement.hpp"
 
 #include <QPixmap>
 #include <QRegion>
@@ -104,6 +105,9 @@ private:
     QPixmap *ensureBuffer(QPainter &painter, qreal width, bool clear);
 
     const MessagePtr message_;
+    // Badge elements generated from the current OVTV profile. Layout elements
+    // refer to their creator, so these stay alive while the container uses them.
+    std::vector<std::unique_ptr<MessageElement>> ovtvBadges_;
     std::unique_ptr<MessageLayoutContainer> container_;
     std::unique_ptr<QPixmap> buffer_;
     bool bufferValid_ = false;

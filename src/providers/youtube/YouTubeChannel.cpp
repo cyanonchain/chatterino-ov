@@ -1828,7 +1828,7 @@ void YouTubeChannel::unbanUser(const QString &channelID)
     {
         this->addSystemMessage(
             u"YouTube only exposes the ID of bans created during this "
-            u"Moltorino session, so this user cannot be unbanned here."_s);
+            u"Chatterino OV session, so this user cannot be unbanned here."_s);
         return;
     }
     const auto banID = it->second;

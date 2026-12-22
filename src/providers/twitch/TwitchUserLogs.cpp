@@ -487,6 +487,234 @@ void loadPeriod(const QString &channel, const QString &user,
         std::move(onError), std::move(shouldContinue));
 }
 
+namespace {
+
+constexpr qsizetype RAW_PAGE_SIZE = 1000;
+constexpr qsizetype MAX_RAW_PAGE_BYTES = 16 * 1024 * 1024;
+
+struct RawRangeRequest {
+    QString channel;
+    QString user;
+    QDateTime from;
+    QDateTime to;
+    QVector<QDate> months;
+    qsizetype monthIndex{};
+    qsizetype offset{};
+    QVector<RawMessage> messages;
+    QSet<QString> seen;
+    RawMessagesCallback onSuccess;
+    ErrorCallback onError;
+    ContinueCallback shouldContinue;
+};
+
+QUrl rawMonthUrl(const QString &channel, const QString &user, const QDate &month,
+                 qsizetype offset)
+{
+    QUrl url(API_BASE);
+    url.setPath(QStringLiteral("/channel/%1/user/%2/%3/%4")
+                    .arg(normalizedLogin(channel), normalizedLogin(user))
+                    .arg(month.year())
+                    .arg(month.month()));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("json"), QStringLiteral("1"));
+    query.addQueryItem(QStringLiteral("reverse"), QStringLiteral("true"));
+    query.addQueryItem(QStringLiteral("limit"), QString::number(RAW_PAGE_SIZE));
+    query.addQueryItem(QStringLiteral("offset"), QString::number(offset));
+    url.setQuery(query);
+    return url;
+}
+
+void finishRawRange(const std::shared_ptr<RawRangeRequest> &request)
+{
+    std::stable_sort(request->messages.begin(), request->messages.end(),
+                     [](const RawMessage &left, const RawMessage &right) {
+                         return left.timestamp < right.timestamp;
+                     });
+    auto callback = std::move(request->onSuccess);
+    callback(std::move(request->messages));
+}
+
+void loadNextRawPage(const std::shared_ptr<RawRangeRequest> &request);
+
+void advanceRawMonth(const std::shared_ptr<RawRangeRequest> &request)
+{
+    ++request->monthIndex;
+    request->offset = 0;
+    if (request->monthIndex >= request->months.size())
+    {
+        finishRawRange(request);
+        return;
+    }
+    loadNextRawPage(request);
+}
+
+void loadNextRawPage(const std::shared_ptr<RawRangeRequest> &request)
+{
+    if (request->shouldContinue && !request->shouldContinue())
+    {
+        return;
+    }
+    if (request->monthIndex >= request->months.size())
+    {
+        finishRawRange(request);
+        return;
+    }
+
+    const auto url =
+        rawMonthUrl(request->channel, request->user,
+                    request->months.at(request->monthIndex), request->offset);
+    loadParsed(
+        url, MAX_RAW_PAGE_BYTES,
+        [](const QByteArray &data,
+           QString *error) -> std::optional<QVector<RawMessage>> {
+            QJsonParseError parseError;
+            const auto document = QJsonDocument::fromJson(data, &parseError);
+            if (parseError.error != QJsonParseError::NoError ||
+                !document.isObject())
+            {
+                if (error)
+                {
+                    *error =
+                        QStringLiteral("The log service returned invalid data.");
+                }
+                return std::nullopt;
+            }
+            const auto value =
+                document.object().value(QStringLiteral("messages"));
+            if (!value.isArray())
+            {
+                if (error)
+                {
+                    *error =
+                        QStringLiteral("The log service returned invalid data.");
+                }
+                return std::nullopt;
+            }
+
+            QVector<RawMessage> messages;
+            const auto array = value.toArray();
+            messages.reserve(array.size());
+            for (const auto &entry : array)
+            {
+                if (!entry.isObject())
+                {
+                    continue;
+                }
+                const auto object = entry.toObject();
+                RawMessage message;
+                message.raw = object.value(QStringLiteral("raw")).toString();
+                message.id = object.value(QStringLiteral("id")).toString();
+                message.timestamp = parseTimestamp(
+                    object.value(QStringLiteral("timestamp")).toString());
+                if (!message.timestamp.isValid())
+                {
+                    const auto tags =
+                        object.value(QStringLiteral("tags")).toObject();
+                    bool ok = false;
+                    const auto sent =
+                        tags.value(QStringLiteral("tmi-sent-ts"))
+                            .toString()
+                            .toLongLong(&ok);
+                    if (ok)
+                    {
+                        message.timestamp =
+                            QDateTime::fromMSecsSinceEpoch(sent, QTimeZone::utc());
+                    }
+                }
+                // Keep entries without a raw line so page size still reflects
+                // how many records the service returned.
+                messages.push_back(std::move(message));
+            }
+            return messages;
+        },
+        [request](QVector<RawMessage> page) mutable {
+            if (request->shouldContinue && !request->shouldContinue())
+            {
+                return;
+            }
+
+            const auto received = page.size();
+            bool reachedOlder = false;
+            for (auto &message : page)
+            {
+                if (!message.timestamp.isValid())
+                {
+                    continue;
+                }
+                if (message.timestamp < request->from)
+                {
+                    reachedOlder = true;
+                    continue;
+                }
+                if (message.timestamp >= request->to || message.raw.isEmpty())
+                {
+                    continue;
+                }
+                const auto key =
+                    message.id.isEmpty()
+                        ? message.raw + QChar(u'\n') +
+                              QString::number(
+                                  message.timestamp.toMSecsSinceEpoch())
+                        : message.id;
+                if (request->seen.contains(key))
+                {
+                    continue;
+                }
+                request->seen.insert(key);
+                request->messages.push_back(std::move(message));
+            }
+
+            if (reachedOlder || received < RAW_PAGE_SIZE)
+            {
+                advanceRawMonth(request);
+                return;
+            }
+            request->offset += received;
+            loadNextRawPage(request);
+        },
+        [request](QString error) mutable {
+            auto callback = std::move(request->onError);
+            callback(std::move(error));
+        });
+}
+
+}  // namespace
+
+void loadRawMessagesBetween(const QString &channel, const QString &user,
+                            const QDateTime &from, const QDateTime &to,
+                            RawMessagesCallback onSuccess,
+                            ErrorCallback onError,
+                            ContinueCallback shouldContinue)
+{
+    auto request = std::make_shared<RawRangeRequest>();
+    request->channel = channel;
+    request->user = user;
+    request->from = from;
+    request->to = to;
+    request->onSuccess = std::move(onSuccess);
+    request->onError = std::move(onError);
+    request->shouldContinue = std::move(shouldContinue);
+
+    if (!from.isValid() || !to.isValid() || from >= to)
+    {
+        finishRawRange(request);
+        return;
+    }
+
+    auto month = QDate(from.toUTC().date().year(), from.toUTC().date().month(), 1);
+    const auto lastMonth =
+        QDate(to.toUTC().date().year(), to.toUTC().date().month(), 1);
+    QVector<QDate> months;
+    while (month <= lastMonth)
+    {
+        months.push_back(month);
+        month = month.addMonths(1);
+    }
+    std::reverse(months.begin(), months.end());
+    request->months = std::move(months);
+    loadNextRawPage(request);
+}
+
 void search(const QString &channel, const QString &user, const QString &query,
             qsizetype offset, PageCallback onSuccess, ErrorCallback onError,
             ContinueCallback shouldContinue)

@@ -225,25 +225,27 @@ bool writePreviewPlayerFiles(const QString &hostDir)
     return true;
 }
 
-bool writeEmbedPage(const QString &hostDir, const QString &channelLogin)
+QString twitchEmbedPlayerUrl(const QString &channelLogin)
 {
-    const auto html = QStringLiteral(
-                          R"(<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-html, body, iframe { margin: 0; width: 100%; height: 100%; border: 0; background: #000; }
-</style>
-</head>
-<body>
-<iframe src="https://player.twitch.tv/?channel=%1&parent=preview.chatterino.local&autoplay=true"
- allow="autoplay; fullscreen" allowfullscreen></iframe>
-</body>
-</html>)")
-                          .arg(channelLogin);
-    QFile page(QDir(hostDir).filePath(QStringLiteral("index.html")));
-    return page.open(QIODevice::WriteOnly) && page.write(html.toUtf8()) >= 0;
+    // Load the official player as a top-level document so injected ad scripts
+    // can run in the same origin (iframe embeds are cross-origin and blocked).
+    return QStringLiteral(
+               "https://player.twitch.tv/?channel=%1&parent=player.twitch.tv"
+               "&autoplay=true&muted=false")
+        .arg(channelLogin);
+}
+
+QString loadTwitchAdScript()
+{
+    QFile file(QStringLiteral(":/preview-player/video-swap-new.user.js"));
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        return {};
+    }
+    // Marker first so we can confirm injection ran in the page context.
+    return QStringLiteral(
+               "window.__moltorinoTwitchAdblock='video-swap-new';\n") +
+           QString::fromUtf8(file.readAll());
 }
 
 // Serves the player page and proxies Streamlink's one-shot HTTP stream on the
@@ -491,6 +493,7 @@ struct StreamPreviewWidget::Playback {
     PreviewRelay *relay = nullptr;
     QString pageUrl;
     bool useVirtualHost = false;
+    bool injectTwitchAdScript = false;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller;
     Microsoft::WRL::ComPtr<ICoreWebView2> webView;
 };
@@ -590,6 +593,14 @@ int StreamPreviewWidget::clampPreviewHeight(int height) const
         maxHeight = std::min(maxHeight, std::max(MIN_HEIGHT, parent->height() - 120));
     }
     return std::clamp(height, MIN_HEIGHT, maxHeight);
+}
+
+void StreamPreviewWidget::setResizeHandleVisible(bool visible)
+{
+    if (this->resizeHandle_ != nullptr)
+    {
+        this->resizeHandle_->setVisible(visible);
+    }
 }
 
 void StreamPreviewWidget::setPreviewHeight(int height)
@@ -834,16 +845,13 @@ void StreamPreviewWidget::openEmbedPlayer()
     }
 
     this->playback_ = new Playback;
-    if (!this->playback_->hostDirectory.isValid() ||
-        !writeEmbedPage(this->playback_->hostDirectory.path(),
-                        this->channelLogin_))
+    if (!this->playback_->hostDirectory.isValid())
     {
         this->showStatus(QStringLiteral("Live preview could not start."));
         return;
     }
-    this->playback_->useVirtualHost = true;
-    this->playback_->pageUrl =
-        QStringLiteral("https://preview.chatterino.local/index.html");
+    this->playback_->injectTwitchAdScript = true;
+    this->playback_->pageUrl = twitchEmbedPlayerUrl(this->channelLogin_);
     this->showWebView();
 #endif
 }
@@ -935,8 +943,80 @@ void StreamPreviewWidget::showWebView()
                             self->status_->hide();
                             self->resizePlayback();
                             const auto pageUrl = self->playback_->pageUrl;
-                            self->playback_->webView->Navigate(
-                                reinterpret_cast<LPCWSTR>(pageUrl.utf16()));
+                            const auto navigate = [self, pageUrl] {
+                                if (!self || self->playback_ == nullptr ||
+                                    !self->playback_->webView)
+                                {
+                                    return;
+                                }
+                                self->playback_->webView->Navigate(
+                                    reinterpret_cast<LPCWSTR>(
+                                        pageUrl.utf16()));
+                            };
+                            const auto injectThenNavigate = [self, navigate] {
+                                if (!self || self->playback_ == nullptr ||
+                                    !self->playback_->webView ||
+                                    !self->playback_->injectTwitchAdScript)
+                                {
+                                    navigate();
+                                    return;
+                                }
+                                // Keep the QString alive for the sync COM copy.
+                                const auto script = loadTwitchAdScript();
+                                if (script.isEmpty())
+                                {
+                                    navigate();
+                                    return;
+                                }
+                                if (FAILED(
+                                        self->playback_->webView
+                                            ->AddScriptToExecuteOnDocumentCreated(
+                                                reinterpret_cast<LPCWSTR>(
+                                                    script.utf16()),
+                                                Microsoft::WRL::Callback<
+                                                    ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+                                                    [navigate](HRESULT result,
+                                                               LPCWSTR)
+                                                        -> HRESULT {
+                                                        Q_UNUSED(result);
+                                                        navigate();
+                                                        return S_OK;
+                                                    })
+                                                    .Get())))
+                                {
+                                    navigate();
+                                }
+                            };
+                            if (self->playback_->injectTwitchAdScript)
+                            {
+                                // TwitchAdSolutions uses eval()/blob Workers;
+                                // Twitch CSP blocks those unless bypassed
+                                // (extensions do this automatically).
+                                auto *webView = self->playback_->webView.Get();
+                                webView->CallDevToolsProtocolMethod(
+                                    L"Page.enable", L"{}",
+                                    Microsoft::WRL::Callback<
+                                        ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
+                                        [webView, injectThenNavigate](
+                                            HRESULT, LPCWSTR) -> HRESULT {
+                                            webView->CallDevToolsProtocolMethod(
+                                                L"Page.setBypassCSP",
+                                                L"{\"enabled\":true}",
+                                                Microsoft::WRL::Callback<
+                                                    ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
+                                                    [injectThenNavigate](
+                                                        HRESULT,
+                                                        LPCWSTR) -> HRESULT {
+                                                        injectThenNavigate();
+                                                        return S_OK;
+                                                    })
+                                                    .Get());
+                                            return S_OK;
+                                        })
+                                        .Get());
+                                return S_OK;
+                            }
+                            navigate();
                             return S_OK;
                         })
                         .Get());

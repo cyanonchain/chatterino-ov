@@ -437,14 +437,8 @@ bool shouldSuppressHighlightAlert(const Channel *channel)
     return false;
 }
 
-QString stylizeUsername(const QString &username, const Message &message)
+QString nativeUsername(const QString &username, const Message &message)
 {
-    if (const auto profile = OvtvCosmetics::instance()->findLogin(
-            message.loginName, message.userID);
-        profile && !profile->displayName.isEmpty())
-    {
-        return profile->displayName;
-    }
     const QString &localizedName = message.localizedName;
     bool hasLocalizedName = !localizedName.isEmpty();
 
@@ -490,6 +484,17 @@ QString stylizeUsername(const QString &username, const Message &message)
     }
 
     return usernameText;
+}
+
+QString stylizeUsername(const QString &username, const Message &message)
+{
+    if (const auto profile = OvtvCosmetics::instance()->findLogin(
+            message.loginName, message.userID);
+        profile && !profile->displayName.isEmpty())
+    {
+        return profile->displayName;
+    }
+    return nativeUsername(username, message);
 }
 
 std::optional<EmotePtr> getTwitchBadge(const TwitchBadge &badge,
@@ -2834,7 +2839,7 @@ void MessageBuilder::parseThread(Communi::TagsRef tags, const Channel *channel,
         }
 
         QString usernameText =
-            stylizeUsername(threadRoot->loginName, *threadRoot);
+            nativeUsername(threadRoot->loginName, *threadRoot);
 
         this->emplace<ReplyCurveElement>();
 
@@ -2847,8 +2852,9 @@ void MessageBuilder::parseThread(Communi::TagsRef tags, const Channel *channel,
         this->emplace<TextElement>(
                 "@" + usernameText +
                     (threadRoot->flags.has(MessageFlag::Action) ? "" : ":"),
-                MessageElementFlag::RepliedMessage, threadRoot->usernameColor,
-                FontStyle::ChatMediumSmall)
+                MessageElementFlags({MessageElementFlag::RepliedMessage,
+                                     MessageElementFlag::OvtvDisplayName}),
+                threadRoot->usernameColor, FontStyle::ChatMediumSmall)
             ->setLink({Link::UserInfo, threadRoot->loginName});
 
         MessageColor color = MessageColor::Text;
@@ -3050,7 +3056,7 @@ void MessageBuilder::appendUsername(Communi::TagsRef tags,
         }
     }
 
-    QString usernameText = stylizeUsername(username, this->message());
+    QString usernameText = nativeUsername(username, this->message());
 
     if (args.isSentWhisper)
     {
@@ -3061,9 +3067,11 @@ void MessageBuilder::appendUsername(Communi::TagsRef tags,
     else if (args.isReceivedWhisper)
     {
         // Sender username
-        this->emplace<TextElement>(usernameText, MessageElementFlag::Username,
-                                   this->usernameColor_,
-                                   FontStyle::ChatMediumBold)
+        this->emplace<TextElement>(
+                usernameText,
+                MessageElementFlags({MessageElementFlag::Username,
+                                     MessageElementFlag::OvtvDisplayName}),
+                this->usernameColor_, FontStyle::ChatMediumBold)
             ->setLink({Link::UserWhisper, this->message().displayName});
 
         auto currentUser = app->getAccounts()->twitch.getCurrent();
@@ -3088,9 +3096,11 @@ void MessageBuilder::appendUsername(Communi::TagsRef tags,
             usernameText += ":";
         }
 
-        this->emplace<TextElement>(usernameText, MessageElementFlag::Username,
-                                   this->usernameColor_,
-                                   FontStyle::ChatMediumBold)
+        this->emplace<TextElement>(
+            usernameText,
+            MessageElementFlags({MessageElementFlag::Username,
+                                 MessageElementFlag::OvtvDisplayName}),
+            this->usernameColor_, FontStyle::ChatMediumBold)
             ->setLink({Link::UserInfo, this->message().loginName});
     }
 }
@@ -3562,15 +3572,10 @@ void MessageBuilder::appendTwitchBadges(Communi::TagsRef tags,
     }
 
     auto badges = parseBadgeTag(tags);
-    // OVTV fully replaces global Twitch vanity (bits, partner, etc.) while
-    // keeping channel roles, subscriptions, and predictions.
-    if (OvtvCosmetics::instance()->findLogin(this->message().loginName,
-                                             this->message().userID))
-    {
-        std::erase_if(badges, [](const TwitchBadge &badge) {
-            return badge.vanitySlotKey() == QStringLiteral("tv");
-        });
-    }
+    // Keep native Twitch vanity badges in the message. Layout hides them
+    // while an OVTV profile replaces global Twitch vanity, and shows them
+    // again if that profile is removed. Channel roles, subscriptions, and
+    // predictions stay visible.
 
     if (this->message().flags.has(MessageFlag::SharedMessage))
     {
@@ -3634,7 +3639,23 @@ void MessageBuilder::appendTwitchBadges(Communi::TagsRef tags,
     }
 
     auto badgeInfos = parseBadgeInfoTag(tags);
+    const auto firstTwitchBadge = this->message().elements.size();
     appendBadges(this, badges, badgeInfos, twitchChannel);
+    for (size_t i = firstTwitchBadge; i < this->message().elements.size(); ++i)
+    {
+        auto *element = this->message().elements[i].get();
+        const auto *badge = dynamic_cast<const BadgeElement *>(element);
+        if (badge == nullptr)
+        {
+            continue;
+        }
+        if (const auto setID = badge->twitchBadgeSetID();
+            setID && TwitchBadge::vanitySlotKeyForSet(*setID) ==
+                         QStringLiteral("tv"))
+        {
+            element->addFlags(MessageElementFlag::OvtvNativeCosmetic);
+        }
+    }
 }
 
 void MessageBuilder::appendUsernameElement(const QString &login,
@@ -3654,9 +3675,11 @@ void MessageBuilder::appendUsernameElement(const QString &login,
         message.localizedName = displayName;
     }
 
-    this->emplace<TextElement>(stylizeUsername(message.displayName, message),
-                               MessageElementFlag::Username, color,
-                               FontStyle::ChatMediumBold)
+    this->emplace<TextElement>(
+            nativeUsername(message.displayName, message),
+            MessageElementFlags({MessageElementFlag::Username,
+                                 MessageElementFlag::OvtvDisplayName}),
+            color, FontStyle::ChatMediumBold)
         ->setLink({Link::UserInfo, login});
 }
 
@@ -3704,19 +3727,56 @@ void MessageBuilder::appendUserBadges(Communi::TagsRef tags,
             if (auto badge = ovtvBadge(id))
             {
                 auto *element = this->emplace<BadgeElement>(
-                    badge, MessageElementFlag::BadgeVanity);
+                    badge,
+                    MessageElementFlags({MessageElementFlag::BadgeVanity,
+                                         MessageElementFlag::OvtvAppliedCosmetic}));
                 element->setTooltip(QStringLiteral("OVTV cosmetic: ") +
                                     badge->tooltip.string);
             }
         }
     }
 
-    // An OVTV profile replaces native Chatterino / global FFZ / 7TV cosmetics.
-    if (!profile)
+    // Keep native Chatterino and global FFZ badges. Layout hides them while
+    // an OVTV profile replaces those cosmetics.
+    const auto firstNativeChatterino = this->message().elements.size();
+    const auto externalBeforeChatterino = this->message().externalBadges.size();
+    this->appendChatterinoBadges(userID);
+    for (size_t i = firstNativeChatterino; i < this->message().elements.size();
+         ++i)
     {
-        this->appendChatterinoBadges(userID);
+        this->message().elements[i]->addFlags(
+            MessageElementFlag::OvtvNativeCosmetic);
     }
-    this->appendFfzBadges(twitchChannel, userID, !profile.has_value());
+    if (profile)
+    {
+        while (this->message().externalBadges.size() > externalBeforeChatterino)
+        {
+            this->message().externalBadges.removeLast();
+        }
+    }
+    const auto firstGlobalFfz = this->message().elements.size();
+    const auto externalBeforeFfz = this->message().externalBadges.size();
+    this->appendFfzBadges(twitchChannel, userID, true);
+    const auto globalFfzCount =
+        getApp()->getFfzBadges()->getUserBadges({userID}).size();
+    for (size_t i = firstGlobalFfz;
+         i < firstGlobalFfz + globalFfzCount &&
+         i < this->message().elements.size();
+         ++i)
+    {
+        this->message().elements[i]->addFlags(
+            MessageElementFlag::OvtvNativeCosmetic);
+    }
+    if (profile)
+    {
+        for (size_t i = 0;
+             i < globalFfzCount &&
+             this->message().externalBadges.size() > externalBeforeFfz;
+             ++i)
+        {
+            this->message().externalBadges.removeAt(externalBeforeFfz);
+        }
+    }
     this->appendFfzApBadge(userID);
     this->appendBttvBadges(userID);
     this->appendBluzyrinoBadges(userID);
@@ -4019,28 +4079,32 @@ void MessageBuilder::appendBadgeHQBadges(const QString &userID)
 
 void MessageBuilder::appendSeventvBadges(const QString &userID)
 {
-    if (const auto profile =
-            OvtvCosmetics::instance()->findLogin(this->message().loginName, userID))
+    const auto profile =
+        OvtvCosmetics::instance()->findLogin(this->message().loginName, userID);
+    if (auto badge = getApp()->getSeventvBadges()->getBadge({userID}))
     {
-        if (profile->badge.isEmpty())
+        auto *element =
+            this->emplace<BadgeElement>(*badge, MessageElementFlag::BadgeSevenTV);
+        element->addFlags(MessageElementFlag::OvtvNativeCosmetic);
+
+        /// e.g. "7tv:NNYS 2024"
+        if (!profile)
         {
-            return;
+            this->message().externalBadges.emplace_back((*badge)->name.string);
         }
+    }
+    if (profile && !profile->badge.isEmpty())
+    {
         if (auto badge =
                 getApp()->getSeventvBadges()->getBadgeByID(profile->badge))
         {
-            this->emplace<BadgeElement>(*badge,
-                                        MessageElementFlag::BadgeSevenTV);
+            auto *element = this->emplace<BadgeElement>(
+                *badge,
+                MessageElementFlags({MessageElementFlag::BadgeSevenTV,
+                                     MessageElementFlag::OvtvAppliedCosmetic}));
+            (void)element;
             this->message().externalBadges.emplace_back((*badge)->name.string);
         }
-        return;
-    }
-    if (auto badge = getApp()->getSeventvBadges()->getBadge({userID}))
-    {
-        this->emplace<BadgeElement>(*badge, MessageElementFlag::BadgeSevenTV);
-
-        /// e.g. "7tv:NNYS 2024"
-        this->message().externalBadges.emplace_back((*badge)->name.string);
     }
 }
 

@@ -39,9 +39,12 @@
 #include "providers/moltorino/MoltorinoAuth.hpp"
 #include "providers/moltorino/MoltorinoSupporterBadges.hpp"
 #include "providers/pronouns/Pronouns.hpp"
+#include "providers/ovtv/OvtvAdmin.hpp"
 #include "providers/ovtv/OvtvCosmetics.hpp"
 #include "providers/seventv/SeventvBadges.hpp"
+#include "providers/seventv/SeventvAPI.hpp"
 #include "providers/seventv/SeventvPaints.hpp"
+#include "providers/seventv/eventapi/Dispatch.hpp"
 #include "providers/tiktok/TikTokAccount.hpp"
 #include "providers/tiktok/TikTokBadge.hpp"
 #include "providers/tiktok/TikTokChannel.hpp"
@@ -54,7 +57,9 @@
 #include "providers/twitch/TwitchBadges.hpp"
 #include "providers/twitch/TwitchChannel.hpp"
 #include "providers/twitch/TwitchIrcServer.hpp"
+#include "providers/twitch/IrcMessageHandler.hpp"
 #include "providers/twitch/TwitchNameHistory.hpp"
+#include "providers/twitch/TwitchUserLogs.hpp"
 #include "providers/twitch/TwitchUsers.hpp"
 #include "providers/youtube/YouTubeAccount.hpp"
 #include "providers/youtube/YouTubeChannel.hpp"
@@ -73,6 +78,7 @@
 #include "util/LayoutCreator.hpp"
 #include "util/PostToThread.hpp"
 #include "util/Twitch.hpp"
+#include "util/VectorMessageSink.hpp"
 #include "widgets/TooltipWidget.hpp"
 #include "widgets/buttons/DrawnButton.hpp"
 #include "widgets/buttons/LabelButton.hpp"
@@ -133,6 +139,8 @@
 #include <QToolTip>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QJsonDocument>
+#include <QSet>
 #include <QShowEvent>
 #include <QStringBuilder>
 #include <QVBoxLayout>
@@ -411,7 +419,7 @@ protected:
         this->syncHeight();
     }
 
-    // Hovering a badge shows what it is, with Moltorino's own tooltip (the
+    // Hovering a badge shows what it is, with Chatterino OV's own tooltip (the
     // same one chat and the Badges page use). A plain QToolTip never showed
     // in this popup.
     void mouseMoveEvent(QMouseEvent *event) override
@@ -660,6 +668,16 @@ public:
         this->setMaximumWidth(qRound(LOGICAL_MAX_WIDTH * this->scale()));
     }
 
+    void setPrefix(QString prefix)
+    {
+        if (this->prefix_ != prefix)
+        {
+            this->prefix_ = std::move(prefix);
+            this->updateGeometry();
+            this->invalidateContent();
+        }
+    }
+
     void setPaint(std::shared_ptr<Paint> paint)
     {
         this->paint_ = std::move(paint);
@@ -738,8 +756,7 @@ public:
         const auto margins = this->contentMargins();
         const auto metrics = this->fontMetrics();
         const auto width = qCeil(this->leftPadding() +
-                                 metrics.horizontalAdvance(
-                                     QStringLiteral("7TV Paint: ")) +
+                                 metrics.horizontalAdvance(this->prefix_) +
                                  metrics.horizontalAdvance(
                                      this->paint_->getName()) +
                                  margins.right());
@@ -756,7 +773,7 @@ protected:
 
         const auto margins = this->contentMargins();
         const auto metrics = this->fontMetrics();
-        const auto prefix = QStringLiteral("7TV Paint: ");
+        const auto &prefix = this->prefix_;
         const auto prefixX = this->leftPadding();
         const auto prefixWidth = metrics.horizontalAdvance(prefix);
         const auto nameX = prefixX + prefixWidth;
@@ -830,6 +847,7 @@ private:
     }
 
     std::shared_ptr<Paint> paint_;
+    QString prefix_ = QStringLiteral("7TV Paint: ");
     QColor userColor_;
     bool paintLoaded_ = false;
 };
@@ -1277,11 +1295,13 @@ std::vector<MessagePtr> withUsercardDateSeparators(
     std::vector<MessagePtr> result;
     result.reserve(messages.size() + 4);
     QDate previousDate;
+    const auto today = QDate::currentDate();
 
     for (const auto &message : messages)
     {
         const auto date = usercardMessageDate(message);
-        if (date.isValid() && previousDate.isValid() && date != previousDate)
+        // Show the date above each day's messages, except for today's messages.
+        if (date.isValid() && date != previousDate && date != today)
         {
             result.push_back(makeUsercardDateSeparator(date));
         }
@@ -1293,7 +1313,7 @@ std::vector<MessagePtr> withUsercardDateSeparators(
     }
 
     if (previousDate.isValid() && connectedNewerDate.isValid() &&
-        previousDate != connectedNewerDate)
+        previousDate != connectedNewerDate && connectedNewerDate != today)
     {
         result.push_back(makeUsercardDateSeparator(connectedNewerDate));
     }
@@ -2405,6 +2425,27 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
                 .assign(&this->ui_.createdDateLabel);
             vbox.emplace<Label>("").assign(&this->ui_.lastLiveLabel);
             vbox->addWidget(paintButton);
+
+            auto *ovtvPaintButton = new UsercardPaintButton(this);
+            ovtvPaintButton->setPrefix(QStringLiteral("OVTV Paint: "));
+            ovtvPaintButton->hide();
+            this->ui_.identityOvtvPaintRow = ovtvPaintButton;
+            this->ui_.identityOvtvPaint = ovtvPaintButton;
+            QObject::connect(
+                ovtvPaintButton, &Button::leftClicked, this, [ovtvPaintButton] {
+                    const auto &paint = ovtvPaintButton->paint();
+                    if (!paint || paint->id.isEmpty())
+                    {
+                        return;
+                    }
+                    const auto encodedID = QString::fromLatin1(
+                        QUrl::toPercentEncoding(paint->id));
+                    QDesktopServices::openUrl(QUrl(
+                        QStringLiteral("https://7database.com/paint/") +
+                        encodedID));
+                });
+            vbox->addWidget(ovtvPaintButton);
+
             createUsercardColorRow(vbox, &this->ui_.userColorRow,
                                    &this->ui_.userColorSwatch,
                                    &this->ui_.userColorLabel);
@@ -2523,6 +2564,19 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
             user.emplace<LabelButton>("Ignore", this)
                 .assign(&this->ui_.ignoreHighlightsActionLabel);
         ignoreHighlightsAction->hide();
+        auto ovtvAdminAction = user.emplace<LabelButton>("OVTV Panel", this)
+                                   .assign(&this->ui_.ovtvAdminActionLabel);
+        ovtvAdminAction->setToolTip(
+            "Edit this user's OVTV display name and cosmetics");
+        ovtvAdminAction->hide();
+        QObject::connect(ovtvAdminAction.getElement(), &Button::leftClicked,
+                         this, [this] {
+                             showOvtvAdminPanel(this, this->userName_);
+                         });
+        QObject::connect(OvtvAdmin::instance(), &OvtvAdmin::changed, this,
+                         [this] {
+                             this->refreshOvtvAdminAction();
+                         });
         auto crossBanAction = user.emplace<LabelButton>("Cross ban", this)
                                   .assign(&this->ui_.crossBanActionLabel);
         crossBanAction->hide();
@@ -2735,7 +2789,7 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
         auto loadMore =
             new LabelButton("Load more messages", this, QSize{8, 2});
         loadMore->setVisible(false);
-        loadMore->setToolTip("Load older messages from Twitch mod logs");
+        loadMore->setToolTip("Load this user's earlier messages from today");
         this->ui_.loadMoreMessages = loadMore;
 
         QObject::connect(loadMore, &Button::leftClicked, this,
@@ -2847,6 +2901,8 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
             this->ui_.identityBadges->update();
             static_cast<UsercardPaintButton *>(this->ui_.identityPaint)
                 ->refreshAfterImageLayout();
+            static_cast<UsercardPaintButton *>(this->ui_.identityOvtvPaint)
+                ->refreshAfterImageLayout();
         });
     this->signalHolder_.managedConnect(
         getApp()->getWindows()->gifRepaintRequested, [this] {
@@ -2865,6 +2921,8 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
             auto *paint = static_cast<UsercardPaintButton *>(
                 this->ui_.identityPaint);
             paint->refreshAnimationFrame();
+            static_cast<UsercardPaintButton *>(this->ui_.identityOvtvPaint)
+                ->refreshAnimationFrame();
         });
     this->signalHolder_.managedConnect(
         getApp()->getFonts()->fontChanged, [this] {
@@ -2873,6 +2931,11 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
             paint->setFont(getApp()->getFonts()->getFont(
                 FontStyle::UiMedium, this->scale()));
             paint->refreshAppearance();
+            auto *ovtvPaint = static_cast<UsercardPaintButton *>(
+                this->ui_.identityOvtvPaint);
+            ovtvPaint->setFont(getApp()->getFonts()->getFont(
+                FontStyle::UiMedium, this->scale()));
+            ovtvPaint->refreshAppearance();
         });
     getSettings()->displaySevenTVPaints.connect(
         [this](bool) {
@@ -2897,11 +2960,15 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
         [this](bool) {
             static_cast<UsercardPaintButton *>(this->ui_.identityPaint)
                 ->refreshAppearance();
+            static_cast<UsercardPaintButton *>(this->ui_.identityOvtvPaint)
+                ->refreshAppearance();
         },
         this->signalHolder_);
     getSettings()->largeSevenTVPaintShadows.connect(
         [this](bool) {
             static_cast<UsercardPaintButton *>(this->ui_.identityPaint)
+                ->refreshAppearance();
+            static_cast<UsercardPaintButton *>(this->ui_.identityOvtvPaint)
                 ->refreshAppearance();
         },
         this->signalHolder_);
@@ -2909,6 +2976,19 @@ UserInfoPopup::UserInfoPopup(bool closeAutomatically, Split *split)
     static_cast<UsercardPaintButton *>(this->ui_.identityPaint)
         ->setFont(getApp()->getFonts()->getFont(FontStyle::UiMedium,
                                                 this->scale()));
+    static_cast<UsercardPaintButton *>(this->ui_.identityOvtvPaint)
+        ->setFont(getApp()->getFonts()->getFont(FontStyle::UiMedium,
+                                                this->scale()));
+
+    QObject::connect(OvtvCosmetics::instance(), &OvtvCosmetics::changed, this,
+                     [this] {
+                         this->refreshIdentityPaint();
+                     });
+    this->signalHolder_.managedConnect(
+        getApp()->getSeventvPaints()->paintLoadStatusChanged,
+        [this](const QString &, SeventvPaintLoadStatus) {
+            this->refreshIdentityPaint();
+        });
     this->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Policy::Ignored);
 }
 
@@ -3390,6 +3470,18 @@ void UserInfoPopup::setData(const QString &name, const ChannelPtr &channel)
     this->setData(name, channel, channel);
 }
 
+void UserInfoPopup::refreshOvtvAdminAction()
+{
+    if (this->ui_.ovtvAdminActionLabel == nullptr)
+    {
+        return;
+    }
+    const bool twitchUser = !this->isKick_ && !this->isYouTube_ &&
+                            !this->isTikTok_ && !this->userName_.isEmpty();
+    this->ui_.ovtvAdminActionLabel->setVisible(
+        twitchUser && OvtvAdmin::instance()->isAdmin());
+}
+
 void UserInfoPopup::clearSevenTVAvatar()
 {
     if (this->seventvAvatar_)
@@ -3617,6 +3709,7 @@ void UserInfoPopup::setData(const QString &name,
         this->underlyingChannel_ = openingChannel;
     }
     this->isKick_ = this->underlyingChannel_->getType() == Channel::Type::Kick;
+    this->refreshOvtvAdminAction();
     this->resetTargetState();
     if (auto *twitchChannel =
             dynamic_cast<TwitchChannel *>(this->underlyingChannel_.get()))
@@ -4004,8 +4097,8 @@ void UserInfoPopup::refreshUsercardActionPlacements()
                                                                  : "Hide");
     this->ui_.hideActionLabel->setToolTip(
         this->targetLocallyHidden_
-            ? QStringLiteral("Show this user in Moltorino")
-            : QStringLiteral("Hide this user in Moltorino"));
+            ? QStringLiteral("Show this user in Chatterino OV")
+            : QStringLiteral("Hide this user in Chatterino OV"));
 
     this->ui_.ignoreHighlightsActionLabel->setVisible(
         localActionAvailable &&
@@ -4362,6 +4455,7 @@ void UserInfoPopup::updateLatestMessages()
                        this->targetMessagePlatform(), this->underlyingChannel_);
     this->ui_.latestMessages->setChannel(this->usercardMessagesChannel_);
     this->ui_.latestMessages->setSourceChannel(this->underlyingChannel_);
+    this->restoreUsercardLogMessages();
 
     this->updateUsercardMessagesVisibility();
     this->maybeStartUsercardMessageAutoLoad();
@@ -4463,6 +4557,7 @@ void UserInfoPopup::updateLatestMessages()
             this->underlyingChannel_->messagesCleared.connect([this] {
                 if (this->usercardMessagesChannel_)
                 {
+                    this->usercardLoadedLogMessages_.clear();
                     this->usercardMessagesChannel_->clearMessages();
                     this->updateUsercardMessagesVisibility();
                 }
@@ -4525,6 +4620,7 @@ void UserInfoPopup::resetUsercardMessageLoader()
     this->usercardMessagesLazyLoadEnabled_ =
         getSettings()->alwaysLoadMoreUsercardMessages;
     this->usercardMessagesAuthRequired_ = false;
+    this->usercardLoadedLogMessages_.clear();
     this->usercardMessagesChannel_.reset();
     this->refreshConnection_.reset();
     this->usercardMessageReplacementConnection_.reset();
@@ -4571,7 +4667,7 @@ void UserInfoPopup::updateLoadMoreMessagesButton()
     if (this->usercardMessagesLoading_)
     {
         button->setText("Loading messages...");
-        button->setToolTip("Loading older messages from Twitch mod logs");
+        button->setToolTip("Loading this user's earlier messages from today");
     }
     else
     {
@@ -4579,7 +4675,7 @@ void UserInfoPopup::updateLoadMoreMessagesButton()
                             ? "Load more messages"
                             : "Try again");
         button->setToolTip(this->usercardMessagesError_.isEmpty()
-                               ? "Load older messages from Twitch mod logs"
+                               ? "Load this user's earlier messages from today"
                                : this->usercardMessagesError_);
     }
 }
@@ -4620,7 +4716,8 @@ void UserInfoPopup::requestMoreUsercardMessages(bool enableLazyLoadOnSuccess)
     this->usercardMessagesAuthRequired_ = false;
     this->usercardMessagesLoading_ = true;
     this->updateUsercardMessagesVisibility();
-    this->fetchMoreUsercardMessages(2, enableLazyLoadOnSuccess);
+    Q_UNUSED(enableLazyLoadOnSuccess);
+    this->loadUsercardMessagesFromLogs();
 }
 
 void UserInfoPopup::maybeLoadMoreUsercardMessagesFromScroll()
@@ -4781,6 +4878,273 @@ void UserInfoPopup::fetchMoreUsercardMessages(int emptyPageSkipsLeft,
             self->usercardMessagesLoading_ = false;
             self->updateUsercardMessagesVisibility();
         });
+}
+
+namespace {
+
+QString withHistoricalTag(QString raw)
+{
+    if (raw.startsWith(u'@'))
+    {
+        if (!raw.contains(QStringLiteral("historical=1")))
+        {
+            raw.insert(1, QStringLiteral("historical=1;"));
+        }
+        return raw;
+    }
+    return QStringLiteral("@historical=1 ") + raw;
+}
+
+bool sameUsercardMessage(const MessagePtr &left, const MessagePtr &right)
+{
+    if (!left || !right)
+    {
+        return false;
+    }
+    if (!left->id.isEmpty() && !right->id.isEmpty())
+    {
+        return left->id == right->id;
+    }
+    if (left->messageText != right->messageText)
+    {
+        return false;
+    }
+    if (left->loginName.compare(right->loginName, Qt::CaseInsensitive) != 0 ||
+        left->timeoutUser.compare(right->timeoutUser, Qt::CaseInsensitive) != 0)
+    {
+        return false;
+    }
+    if (!left->serverReceivedTime.isValid() ||
+        !right->serverReceivedTime.isValid())
+    {
+        return false;
+    }
+    return std::abs(left->serverReceivedTime.secsTo(right->serverReceivedTime)) <=
+           1;
+}
+
+}  // namespace
+
+void UserInfoPopup::loadUsercardMessagesFromLogs()
+{
+    auto *twitchChannel =
+        dynamic_cast<TwitchChannel *>(this->underlyingChannel_.get());
+    if (twitchChannel == nullptr)
+    {
+        this->usercardMessagesLoading_ = false;
+        this->usercardMessagesHasNextPage_ = false;
+        this->updateUsercardMessagesVisibility();
+        return;
+    }
+
+    const auto generation = this->usercardMessagesRequestGeneration_;
+    const auto channelName = twitchChannel->getName();
+    const auto targetUser = this->userName_;
+    const auto targetUserId = this->userId_;
+    const auto today = QDate::currentDate();
+    const QDateTime from(today, QTime(0, 0), QTimeZone::systemTimeZone());
+    const QDateTime to = from.addDays(1);
+    const QPointer<UserInfoPopup> self(this);
+
+    twitch_user_logs::loadRawMessagesBetween(
+        channelName, targetUser, from, to,
+        [self, generation, targetUser, targetUserId, channelName](
+            QVector<twitch_user_logs::RawMessage> logged) {
+            if (!self ||
+                generation != self->usercardMessagesRequestGeneration_ ||
+                self->userName_.compare(targetUser, Qt::CaseInsensitive) != 0)
+            {
+                return;
+            }
+
+            auto *renderChannel = dynamic_cast<TwitchChannel *>(
+                self->underlyingChannel_.get());
+            if (!self->usercardMessagesChannel_)
+            {
+                self->usercardMessagesChannel_ =
+                    std::make_shared<TwitchChannel>(channelName);
+                self->ui_.latestMessages->setChannel(
+                    self->usercardMessagesChannel_);
+                self->ui_.latestMessages->setSourceChannel(
+                    self->underlyingChannel_);
+            }
+
+            std::vector<MessagePtr> parsed;
+            if (renderChannel != nullptr)
+            {
+                VectorMessageSink sink;
+                for (const auto &entry : logged)
+                {
+                    const auto raw = withHistoricalTag(entry.raw);
+                    std::unique_ptr<Communi::IrcMessage> irc(
+                        Communi::IrcMessage::fromData(raw.toUtf8(), nullptr));
+                    if (irc)
+                    {
+                        IrcMessageHandler::parseMessageInto(
+                            irc.get(), sink, renderChannel);
+                    }
+                }
+                parsed = std::move(sink).takeMessages();
+            }
+
+            std::vector<MessagePtr> messages;
+            for (auto &message : parsed)
+            {
+                if (!message ||
+                    !checkUsercardMessage(targetUser, targetUserId,
+                                          self->targetMessagePlatform(),
+                                          message))
+                {
+                    continue;
+                }
+                auto mutableMessage =
+                    std::const_pointer_cast<Message>(message);
+                mutableMessage->flags.set(MessageFlag::DoNotLog,
+                                          MessageFlag::DoNotTriggerNotification);
+                messages.push_back(std::move(message));
+            }
+
+            self->usercardLoadedLogMessages_ = messages;
+            self->insertUsercardLogMessages(messages);
+            self->usercardMessagesHasNextPage_ = false;
+            self->usercardMessagesLazyLoadEnabled_ = false;
+            self->usercardMessagesLoading_ = false;
+            self->usercardMessagesError_.clear();
+            self->usercardMessagesAuthRequired_ = false;
+            self->updateUsercardMessagesVisibility();
+        },
+        [self, generation](const QString &error) {
+            if (!self || generation != self->usercardMessagesRequestGeneration_)
+            {
+                return;
+            }
+            qCWarning(chatterinoWidget)
+                << "Failed to load usercard messages from logs:" << error;
+            self->usercardMessagesError_ =
+                error.isEmpty()
+                    ? QStringLiteral("Logs couldn't be loaded. Try again.")
+                    : error;
+            self->usercardMessagesAuthRequired_ = false;
+            self->usercardMessagesLazyLoadEnabled_ = false;
+            self->usercardMessagesLoading_ = false;
+            self->updateUsercardMessagesVisibility();
+        },
+        [self, generation] {
+            return self &&
+                   generation == self->usercardMessagesRequestGeneration_;
+        });
+}
+
+void UserInfoPopup::insertUsercardLogMessages(
+    const std::vector<MessagePtr> &messages)
+{
+    if (!this->usercardMessagesChannel_ || messages.empty())
+    {
+        return;
+    }
+
+    auto existing = this->usercardMessagesChannel_->getMessageSnapshot();
+    std::vector<MessagePtr> missing;
+    for (const auto &message : messages)
+    {
+        const bool duplicate =
+            std::any_of(existing.begin(), existing.end(),
+                        [&](const MessagePtr &current) {
+                            return sameUsercardMessage(current, message);
+                        }) ||
+            std::any_of(missing.begin(), missing.end(),
+                        [&](const MessagePtr &current) {
+                            return sameUsercardMessage(current, message);
+                        });
+        if (!duplicate)
+        {
+            missing.push_back(message);
+        }
+    }
+    if (missing.empty())
+    {
+        return;
+    }
+
+    std::stable_sort(missing.begin(), missing.end(),
+                     [](const MessagePtr &left, const MessagePtr &right) {
+                         return left->serverReceivedTime <
+                                right->serverReceivedTime;
+                     });
+
+    QDateTime oldestExisting;
+    for (const auto &message : existing)
+    {
+        if (!message || message->flags.has(MessageFlag::System) ||
+            !message->serverReceivedTime.isValid())
+        {
+            continue;
+        }
+        if (!oldestExisting.isValid() ||
+            message->serverReceivedTime < oldestExisting)
+        {
+            oldestExisting = message->serverReceivedTime;
+        }
+    }
+
+    const bool allOlder =
+        !oldestExisting.isValid() ||
+        std::all_of(missing.begin(), missing.end(),
+                    [&](const MessagePtr &message) {
+                        return message->serverReceivedTime <= oldestExisting;
+                    });
+
+    if (allOlder)
+    {
+        const auto newerDate =
+            oldestUsercardMessageDate(this->usercardMessagesChannel_);
+        this->usercardMessagesChannel_->addMessagesAtStart(
+            withUsercardDateSeparators(missing, newerDate));
+        return;
+    }
+
+    std::vector<MessagePtr> merged;
+    merged.reserve(existing.size() + missing.size());
+    for (const auto &message : existing)
+    {
+        if (!message)
+        {
+            continue;
+        }
+        const bool dateSeparator =
+            message->flags.has(MessageFlag::System) &&
+            message->serverReceivedTime.isValid() &&
+            message->messageText ==
+                QLocale().toString(
+                    message->serverReceivedTime.toLocalTime().date(),
+                    QLocale::LongFormat);
+        if (!dateSeparator)
+        {
+            merged.push_back(message);
+        }
+    }
+    merged.insert(merged.end(), missing.begin(), missing.end());
+    std::stable_sort(merged.begin(), merged.end(),
+                     [](const MessagePtr &left, const MessagePtr &right) {
+                         return left->serverReceivedTime <
+                                right->serverReceivedTime;
+                     });
+
+    this->usercardMessagesChannel_->clearMessages();
+    for (const auto &message : withUsercardDateSeparators(merged))
+    {
+        this->usercardMessagesChannel_->addMessage(message,
+                                                   MessageContext::Repost);
+    }
+}
+
+void UserInfoPopup::restoreUsercardLogMessages()
+{
+    if (this->usercardLoadedLogMessages_.empty())
+    {
+        return;
+    }
+    this->insertUsercardLogMessages(this->usercardLoadedLogMessages_);
 }
 
 void UserInfoPopup::updateUserData()
@@ -6742,6 +7106,18 @@ void UserInfoPopup::updateIdentityStripVisibility()
     this->ui_.identityPaintRow->setVisible(paintVisible);
     this->ui_.identityBadgeRow->updateGeometry();
     this->ui_.identityPaintRow->updateGeometry();
+
+    if (this->ui_.identityOvtvPaintRow && this->ui_.identityOvtvPaint)
+    {
+        const auto *ovtvPaint =
+            static_cast<UsercardPaintButton *>(this->ui_.identityOvtvPaint);
+        const bool ovtvPaintVisible =
+            !this->isYouTube_ && !this->isTikTok_ && !this->isKick_ &&
+            getSettings()->showUsercardSevenTVPaint &&
+            ovtvPaint->paint() != nullptr;
+        this->ui_.identityOvtvPaintRow->setVisible(ovtvPaintVisible);
+        this->ui_.identityOvtvPaintRow->updateGeometry();
+    }
 }
 
 void UserInfoPopup::refreshIdentityBadges()
@@ -7125,12 +7501,58 @@ void UserInfoPopup::refreshIdentityPaint()
     auto *button =
         static_cast<UsercardPaintButton *>(this->ui_.identityPaint);
     std::shared_ptr<Paint> paint;
-    if (!this->isYouTube_ && !this->isTikTok_ &&
-        getSettings()->showUsercardSevenTVPaint &&
-        getSettings()->displaySevenTVPaints && !this->userName_.isEmpty())
+    const bool showPaints = !this->isYouTube_ && !this->isTikTok_ &&
+                            getSettings()->showUsercardSevenTVPaint &&
+                            getSettings()->displaySevenTVPaints &&
+                            !this->userName_.isEmpty();
+    if (showPaints)
     {
-        paint = getApp()->getSeventvPaints()->getPaint(
+        paint = getApp()->getSeventvPaints()->getSevenTvPaint(
             this->userName_.toLower(), this->isKick_);
+
+        // An OVTV paint can satisfy the usual paint lookup, so the native
+        // 7TV assignment may never have been requested for this user.
+        const auto profile = this->isKick_
+                                 ? std::nullopt
+                                 : OvtvCosmetics::instance()->findLogin(
+                                       this->userName_, this->userId_);
+        if (!paint && profile && !this->userId_.isEmpty() &&
+            !this->sevenTvPaintLookups_.contains(this->userId_))
+        {
+            this->sevenTvPaintLookups_.insert(this->userId_);
+            const auto login = this->userName_.toLower();
+            const auto userID = this->userId_;
+            const auto lookup =
+                getApp()->getSeventvPaints()->beginTwitchAssignmentLookup(login);
+            QPointer<UserInfoPopup> self(this);
+            getApp()->getSeventvAPI()->getUserByTwitchID(
+                userID,
+                [self, login, userID, lookup](const QJsonObject &json,
+                                              const QByteArray &) {
+                    const auto paintID = json["user"]
+                                             .toObject()["style"]
+                                             .toObject()["paint_id"]
+                                             .toString();
+                    if (!paintID.isEmpty())
+                    {
+                        if (auto *app = tryGetApp())
+                        {
+                            const seventv::eventapi::User seventvUser =
+                                seventv::eventapi::TwitchUser(QJsonObject{
+                                    {"id", userID},
+                                    {"username", login},
+                                });
+                            app->getSeventvPaints()->assignPaintToUsers(
+                                paintID, std::span(&seventvUser, 1), lookup);
+                        }
+                    }
+                    if (self && self->userId_ == userID)
+                    {
+                        self->refreshIdentityPaint();
+                    }
+                },
+                [](const NetworkResult &) {});
+        }
     }
 
     const bool visible =
@@ -7138,6 +7560,32 @@ void UserInfoPopup::refreshIdentityPaint()
     button->setPaint(visible ? std::move(paint) : nullptr);
     button->setUserColor(this->identityUserColor_);
     button->setVisible(visible);
+
+    if (this->ui_.identityOvtvPaint)
+    {
+        auto *ovtvButton =
+            static_cast<UsercardPaintButton *>(this->ui_.identityOvtvPaint);
+        std::shared_ptr<Paint> ovtvPaint;
+        if (showPaints && !this->isKick_)
+        {
+            if (const auto profile = OvtvCosmetics::instance()->findLogin(
+                    this->userName_, this->userId_);
+                profile && !profile->paint.isEmpty())
+            {
+                ovtvPaint =
+                    getApp()->getSeventvPaints()->getPaintByID(profile->paint);
+                if (!ovtvPaint)
+                {
+                    getApp()->getSeventvPaints()->loadPaintByID(profile->paint);
+                }
+            }
+        }
+        const bool ovtvVisible = ovtvPaint && !ovtvPaint->getName().isEmpty() &&
+                                 !ovtvPaint->id.isEmpty();
+        ovtvButton->setPaint(ovtvVisible ? std::move(ovtvPaint) : nullptr);
+        ovtvButton->setUserColor(this->identityUserColor_);
+        ovtvButton->setVisible(ovtvVisible);
+    }
     this->updateIdentityStripVisibility();
 }
 
@@ -7613,11 +8061,11 @@ std::unique_ptr<QMenu> UserInfoPopup::createUserActionsMenu()
     {
         if (inMenu(getSettings()->usercardHideActionPlacement))
         {
-            auto *hide = menu->addAction("Hide user in &Moltorino");
+            auto *hide = menu->addAction("Hide user in &Chatterino OV");
             hide->setCheckable(true);
             hide->setChecked(this->targetLocallyHidden_);
             hide->setToolTip("Hide this user and conversations involving them "
-                             "in Moltorino.");
+                             "in Chatterino OV.");
             menu->setToolTipsVisible(true);
             QObject::connect(hide, &QAction::triggered, this,
                              this->actionForCurrentTarget([this, hide] {
@@ -7852,6 +8300,7 @@ void UserInfoPopup::setYouTubeData(const MessagePtr &message,
     this->isYouTube_ = true;
     this->isTikTok_ = false;
     this->isKick_ = false;
+    this->refreshOvtvAdminAction();
     this->identityUserColor_ = {};
     this->messageUserColor_ = {};
     this->apiUserColor_ = {};
@@ -7924,6 +8373,10 @@ void UserInfoPopup::setYouTubeData(const MessagePtr &message,
     this->ui_.followageRow->hide();
     this->ui_.subageRow->hide();
     this->ui_.identityPaintRow->hide();
+    if (this->ui_.identityOvtvPaintRow)
+    {
+        this->ui_.identityOvtvPaintRow->hide();
+    }
     this->ui_.notesPreview->hide();
     this->ui_.switchAvatars->hide();
     this->updateUserLogsContext();
@@ -7993,6 +8446,7 @@ void UserInfoPopup::setTikTokData(const TikTokAuthor &author,
     this->isTikTok_ = true;
     this->isYouTube_ = false;
     this->isKick_ = false;
+    this->refreshOvtvAdminAction();
     this->youtubeTargetIsOwner_ = false;
     this->youtubeTargetIsModerator_ = false;
     this->identityUserColor_ = {};
@@ -8071,6 +8525,10 @@ void UserInfoPopup::setTikTokData(const TikTokAuthor &author,
     appendTikTokBadges(identity, author);
     this->identityMessageFallback_ = identity.release();
     this->ui_.identityPaintRow->hide();
+    if (this->ui_.identityOvtvPaintRow)
+    {
+        this->ui_.identityOvtvPaintRow->hide();
+    }
     this->ui_.switchAvatars->hide();
     this->ui_.sevenTVUserLabel->hide();
     this->ui_.usercardLabel->setText("TikTok");
@@ -8693,7 +9151,7 @@ void UserInfoPopup::TimeoutWidget::refreshActionTooltips()
         if (action.target == "unban" && !this->unbanEnabled_)
         {
             lines.push_back(
-                "Only bans made during this Moltorino session can be "
+                "Only bans made during this Chatterino OV session can be "
                 "undone here.");
         }
         action.widget->setToolTip(lines.join('\n'));

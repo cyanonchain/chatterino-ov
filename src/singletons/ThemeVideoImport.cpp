@@ -151,7 +151,7 @@ ThemeVideoInfo inspectThemeVideo(const QString &source,
         !QFileInfo::exists(mediaTool(QStringLiteral("ffprobe"))))
     {
         return {QStringLiteral("The video converter is missing. Reinstall "
-                               "Moltorino and try again.")};
+                               "Chatterino OV and try again.")};
     }
 
     QByteArray metadata;
@@ -169,7 +169,7 @@ ThemeVideoInfo inspectThemeVideo(const QString &source,
         return cancellation.stop_requested()
                    ? cancelled()
                    : ThemeVideoInfo{
-                         QStringLiteral("Moltorino couldn't read that video.")};
+                         QStringLiteral("Chatterino OV couldn't read that video.")};
     }
     const auto document = QJsonDocument::fromJson(metadata).object();
     const auto streams = document.value(QStringLiteral("streams")).toArray();
@@ -262,7 +262,7 @@ ThemeWallpaperData prepareThemeVideo(const QString &source,
     {
         return {{},
                 QStringLiteral(
-                    "Moltorino couldn't create a temporary video file.")};
+                    "Chatterino OV couldn't create a temporary video file.")};
     }
     const auto destination =
         temporary.filePath(QStringLiteral("background.webm"));
@@ -327,7 +327,7 @@ ThemeWallpaperData prepareThemeVideo(const QString &source,
     if (bytes.size() > THEME_BACKGROUND_BYTES || !file.atEnd() ||
         file.error() != QFile::NoError)
     {
-        return {{}, QStringLiteral("Moltorino couldn't read that background.")};
+        return {{}, QStringLiteral("Chatterino OV couldn't read that background.")};
     }
     return {std::move(bytes), {}, QStringLiteral("webm")};
 }

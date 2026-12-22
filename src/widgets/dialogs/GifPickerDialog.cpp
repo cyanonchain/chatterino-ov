@@ -614,7 +614,7 @@ void GifPickerDialog::refreshAccount()
         this->auth_.clientId != twitchgql::detail::tvClientId())
     {
         this->setStatus("Sign in with Twitch device login in Settings > "
-                        "Moltorino to send GIFs with the selected account.");
+                        "Chatterino OV to send GIFs with the selected account.");
         return;
     }
     if (this->channel_->roomId().isEmpty())

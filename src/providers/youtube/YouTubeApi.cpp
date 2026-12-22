@@ -207,7 +207,7 @@ void relayJsonRequest(const QUrl &url, const QString &readTicket,
             if (error.error != QJsonParseError::NoError || !document.isObject())
             {
                 callback(makeUnexpected(
-                    u"Moltorino returned an invalid YouTube response."_s));
+                    u"Chatterino OV returned an invalid YouTube response."_s));
                 return;
             }
             callback(document.object());
@@ -434,7 +434,7 @@ ExpectedStr<YouTubeResolvedChannel> parseResolvedChannel(
     if (result.value("protocolVersion").toInt() != 1)
     {
         return makeUnexpected(
-            u"Moltorino returned an unsupported YouTube protocol."_s);
+            u"Chatterino OV returned an unsupported YouTube protocol."_s);
     }
     YouTubeResolvedChannel resolved{
         .channelID = result.value("channelID").toString(),
@@ -456,7 +456,7 @@ ExpectedStr<YouTubeResolvedChannel> parseResolvedChannel(
     if (!resolved.liveChatID.isEmpty() && resolved.readTicket.isEmpty())
     {
         return makeUnexpected(
-            u"Moltorino did not authorize the YouTube chat stream."_s);
+            u"Chatterino OV did not authorize the YouTube chat stream."_s);
     }
     return resolved;
 }

@@ -18,6 +18,8 @@
 #include <QShowEvent>
 #include <QString>
 #include <QTimer>
+#include <QByteArray>
+#include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -220,6 +222,11 @@ private:
     QVBoxLayout *const vbox_;
     StreamPreviewWidget *streamPreview_{};
     int streamPreviewHeight_{0};
+    bool theaterMode_{false};
+    bool theaterHadDrawerPreview_{false};
+    QByteArray theaterSavedWindowGeometry_;
+    QWidget *theaterBody_{};
+    QWidget *theaterChatColumn_{};
     SplitHeader *header_{};
     PinnedMessageBanner *pinnedBanner_{};
     PredictionBanner *predictionBanner_{};
@@ -280,6 +287,15 @@ public Q_SLOTS:
     void toggleInlineStreamPreview();
     bool hasInlineStreamPreview() const;
     void closeInlineStreamPreview();
+    void toggleTheaterPreview();
+    bool isTheaterPreview() const;
+    void setTheaterDrawerHidden(bool hidden);
+    void refreshTheaterButton();
+
+private:
+    void enterTheaterPreview();
+    void exitTheaterPreview();
+    void ensureStreamPreviewWidget();
 };
 
 }  // namespace chatterino

@@ -276,6 +276,11 @@ public:
         "/appearance/messages/usernameDisplayMode",
         UsernameDisplayMode::UsernameAndLocalizedName};
 
+    QStringSetting theaterPreviewWindowMode = {
+        "/appearance/theaterPreviewWindowMode", "maximized"};
+    FloatSetting theaterPreviewWidthRatio = {
+        "/appearance/theaterPreviewWidthRatio", 0.75f};
+
     EnumSetting<NotebookTabLocation> tabDirection = {"/appearance/tabDirection",
                                                      NotebookTabLocation::Top};
     EnumSetting<NotebookTabVisibility> tabVisibility = {

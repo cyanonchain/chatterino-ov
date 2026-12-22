@@ -6,6 +6,7 @@
 #include "controllers/accounts/AccountController.hpp"
 #include "messages/Emote.hpp"
 #include "messages/Image.hpp"
+#include "providers/ovtv/OvtvAdmin.hpp"
 #include "providers/seventv/SeventvBadges.hpp"
 #include "providers/seventv/SeventvPaints.hpp"
 #include "providers/twitch/TwitchAccount.hpp"
@@ -21,6 +22,7 @@
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QMessageBox>
 #include <QLineEdit>
 #include <QPainter>
 #include <QPointer>
@@ -603,12 +605,18 @@ private:
     float uiScale_ = 1.F;
 };
 
-OvtvPage::OvtvPage(QWidget *parent)
+OvtvPage::OvtvPage(QWidget *parent, bool adminEditor)
     : QWidget(parent)
+    , adminEditor_(adminEditor)
 {
     const auto account = getApp()->getAccounts()->twitch.getCurrent();
     this->login_ = account->getUserName().toLower();
     this->uid_ = account->getUserId();
+    if (this->adminEditor_)
+    {
+        this->login_.clear();
+        this->uid_.clear();
+    }
     this->setObjectName(QStringLiteral("VanityTabPage"));
 
     QFile file(QStringLiteral(":/ovtv/catalog.json"));
@@ -618,7 +626,8 @@ OvtvPage::OvtvPage(QWidget *parent)
     this->buildUi(this->catalog_);
 
     auto reload = [this] {
-        if (!this->dirty_ && !this->busy_)
+        if (!this->dirty_ && !this->busy_ &&
+            (!this->adminEditor_ || !this->login_.isEmpty()))
         {
             this->populate(OvtvCosmetics::instance()
                                ->findLogin(this->login_, this->uid_)
@@ -626,6 +635,10 @@ OvtvPage::OvtvPage(QWidget *parent)
         }
     };
     connect(OvtvCosmetics::instance(), &OvtvCosmetics::changed, this, reload);
+    connect(OvtvAdmin::instance(), &OvtvAdmin::changed, this, [this] {
+        this->updateActions();
+    });
+    OvtvAdmin::instance()->refresh();
     reload();
 
     if (this->catalog_.isEmpty())
@@ -653,6 +666,7 @@ void OvtvPage::buildUi(const QJsonObject & /*catalog*/)
     layout->setSpacing(5);
 
     auto *rowWidget = new QWidget(this);
+    this->connectionRow_ = rowWidget;
     rowWidget->setObjectName(QStringLiteral("VanityConnectionRow"));
     auto *row = new QHBoxLayout(rowWidget);
     row->setContentsMargins(0, 0, 0, 0);
@@ -694,6 +708,9 @@ void OvtvPage::buildUi(const QJsonObject & /*catalog*/)
     this->name_->setObjectName(QStringLiteral("VanitySearch"));
     this->name_->setPlaceholderText(this->login_);
     this->name_->setMaxLength(64);
+    this->name_->setReadOnly(true);
+    this->name_->setToolTip(
+        QStringLiteral("Only OVTV administrators can change display names."));
     nameRow->addWidget(nameLabel);
     nameRow->addWidget(this->name_, 1);
     layout->addLayout(nameRow);
@@ -786,8 +803,63 @@ void OvtvPage::buildUi(const QJsonObject & /*catalog*/)
         Q_EMIT this->previewChanged();
     });
 
-    this->restoreSession();
+    if (this->adminEditor_)
+    {
+        this->signIn_->hide();
+        this->publish_->setText(QStringLiteral("Save"));
+        this->reset_->setText(QStringLiteral("Reset profile"));
+        this->reset_->setToolTip(QStringLiteral(
+            "Delete this user's OVTV profile, including the display name"));
+        title->setText(QStringLiteral("Select a user"));
+        this->status_->setText(QStringLiteral(
+            "Choose a user to edit their OVTV display name and cosmetics."));
+        this->name_->setPlaceholderText(
+            QStringLiteral("Leave empty to use the Twitch name"));
+    }
+    else
+    {
+        this->restoreSession();
+    }
     this->showCategory(Category::Paint);
+}
+
+void OvtvPage::setAdminTarget(const QString &login)
+{
+    if (!this->adminEditor_)
+    {
+        return;
+    }
+    this->login_ = login.trimmed().toLower();
+    this->uid_.clear();
+    const auto profile = OvtvCosmetics::instance()->findLogin(this->login_);
+    if (profile)
+    {
+        this->uid_ = profile->uid;
+    }
+    if (auto *title = this->connectionRow_->findChild<QLabel *>(
+            QStringLiteral("VanitySectionTitle")))
+    {
+        title->setText(this->login_.isEmpty()
+                           ? QStringLiteral("Select a user")
+                           : QStringLiteral("Editing %1").arg(this->login_));
+    }
+    this->populate(profile.value_or(OvtvProfile{}));
+    if (this->login_.isEmpty())
+    {
+        this->status_->setText(QStringLiteral(
+            "Choose a user to edit their OVTV display name and cosmetics."));
+    }
+    else if (!profile)
+    {
+        this->status_->setText(
+            QStringLiteral("%1 has no OVTV profile yet.").arg(this->login_));
+    }
+    else
+    {
+        this->status_->setText(
+            QStringLiteral("Editing the OVTV profile for %1.").arg(this->login_));
+    }
+    this->updateActions();
 }
 
 void OvtvPage::restoreSession()
@@ -799,6 +871,7 @@ void OvtvPage::restoreSession()
     this->key_ = getSettings()->ovtvSessionKey.getValue();
     if (!this->key_.isEmpty())
     {
+        OvtvAdmin::instance()->refresh();
         this->status_->setText(
             QStringLiteral("Connected as %1.").arg(this->login_));
         this->updateActions();
@@ -1094,7 +1167,9 @@ OvtvProfile OvtvPage::selection() const
     OvtvProfile profile;
     profile.uid = this->uid_;
     profile.login = this->login_;
-    profile.displayName = this->name_->text().trimmed();
+    profile.displayName = (this->admin_ || this->adminEditor_)
+                              ? this->name_->text().trimmed()
+                              : this->displayName_;
     profile.paint = this->paint_;
     profile.badge = this->badge_;
     profile.twitch = this->twitch_;
@@ -1105,13 +1180,28 @@ OvtvProfile OvtvPage::selection() const
 
 void OvtvPage::updateActions()
 {
+    this->admin_ = OvtvAdmin::instance()->isAdmin();
+    const bool canEditName = this->admin_ || this->adminEditor_;
     this->name_->setEnabled(!this->busy_);
-    this->categoryTabs_->setEnabled(!this->busy_);
-    this->search_->setEnabled(!this->busy_);
-    this->grid_->setEnabled(!this->busy_);
+    this->name_->setReadOnly(!canEditName);
+    this->name_->setToolTip(
+        canEditName
+            ? QStringLiteral("Administrators can change this display name.")
+            : QStringLiteral(
+                  "Only OVTV administrators can change display names."));
+    const bool targetReady = !this->adminEditor_ || !this->login_.isEmpty();
+    this->categoryTabs_->setEnabled(!this->busy_ && targetReady);
+    this->search_->setEnabled(!this->busy_ && targetReady);
+    this->grid_->setEnabled(!this->busy_ && targetReady);
+    this->name_->setEnabled(!this->busy_ && targetReady);
     this->refresh_->setEnabled(!this->busy_);
     this->signIn_->setEnabled(!this->busy_ && this->key_.isEmpty());
-    const bool authorized = !this->busy_ && !this->key_.isEmpty();
+    bool authorized = !this->busy_ && !this->key_.isEmpty();
+    if (this->adminEditor_)
+    {
+        authorized = !this->busy_ && targetReady && this->admin_ &&
+                     !OvtvAdmin::instance()->sessionKey().isEmpty();
+    }
     this->publish_->setEnabled(authorized);
     this->reset_->setEnabled(authorized);
 }
@@ -1148,6 +1238,9 @@ void OvtvPage::signIn()
             {
                 this->key_ = body[QStringLiteral("key")].toString();
                 this->storeSession();
+                OvtvAdmin::instance()->adoptSession(
+                    this->key_, this->uid_,
+                    me[QStringLiteral("admin")].toBool());
             }
             this->status_->setText(
                 this->key_.isEmpty()
@@ -1189,7 +1282,30 @@ void OvtvPage::signIn()
 
 void OvtvPage::save(bool reset)
 {
-    if (getApp()->getAccounts()->twitch.getCurrent()->getUserId() != this->uid_)
+    if (this->adminEditor_)
+    {
+        if (!OvtvAdmin::instance()->isAdmin())
+        {
+            this->status_->setText(QStringLiteral(
+                "Only OVTV administrators can make these changes."));
+            return;
+        }
+        if (this->login_.isEmpty())
+        {
+            return;
+        }
+        if (reset &&
+            QMessageBox::question(
+                this, QStringLiteral("Reset OVTV profile"),
+                QStringLiteral("Delete the OVTV profile for %1, including "
+                               "its display name?")
+                    .arg(this->login_)) != QMessageBox::Yes)
+        {
+            return;
+        }
+    }
+    else if (getApp()->getAccounts()->twitch.getCurrent()->getUserId() !=
+             this->uid_)
     {
         this->status_->setText(
             QStringLiteral("Your Twitch account changed. Reopen Vanity."));
@@ -1199,12 +1315,15 @@ void OvtvPage::save(bool reset)
     this->updateActions();
     this->status_->setText(reset ? QStringLiteral("Resetting…")
                                  : QStringLiteral("Publishing…"));
+    const auto sessionKey =
+        this->adminEditor_ ? OvtvAdmin::instance()->sessionKey() : this->key_;
+    const auto targetLogin = this->login_;
     auto request =
         NetworkRequest(
-            QUrl(OVTV_API + QStringLiteral("profiles/") + this->login_),
+            QUrl(OVTV_API + QStringLiteral("profiles/") + targetLogin),
             reset ? NetworkRequestType::Delete : NetworkRequestType::Put)
             .followRedirects(false)
-            .header("Authorization", QStringLiteral("Bearer ") + this->key_)
+            .header("Authorization", QStringLiteral("Bearer ") + sessionKey)
             .timeout(12000);
     if (!reset)
     {
@@ -1212,7 +1331,7 @@ void OvtvPage::save(bool reset)
     }
     QPointer<OvtvPage> page(this);
     std::move(request)
-        .onSuccess([page, reset](const NetworkResult &result) {
+        .onSuccess([page, reset, targetLogin](const NetworkResult &result) {
             if (!result.parseJson()[QStringLiteral("ok")].toBool())
             {
                 if (page)
@@ -1228,12 +1347,28 @@ void OvtvPage::save(bool reset)
                 page->dirty_ = false;
                 if (reset)
                 {
-                    page->populate({});
+                    OvtvProfile cleared;
+                    if (!page->admin_)
+                    {
+                        cleared.displayName = page->displayName_;
+                    }
+                    page->populate(cleared);
                 }
-                page->status_->setText(reset
-                                           ? QStringLiteral("OVTV look removed.")
-                                           : QStringLiteral(
-                                                 "OVTV look published."));
+                if (page->adminEditor_)
+                {
+                    page->status_->setText(
+                        reset
+                            ? QStringLiteral("Removed the OVTV profile for %1.")
+                                  .arg(targetLogin)
+                            : QStringLiteral("Saved OVTV changes for %1.")
+                                  .arg(targetLogin));
+                }
+                else
+                {
+                    page->status_->setText(
+                        reset ? QStringLiteral("OVTV look removed.")
+                              : QStringLiteral("OVTV look published."));
+                }
             }
         })
         .onError([page](const NetworkResult &result) {
@@ -1243,6 +1378,14 @@ void OvtvPage::save(bool reset)
             }
             if (result.status() == 401)
             {
+                if (page->adminEditor_)
+                {
+                    OvtvAdmin::instance()->clearSession();
+                    OvtvAdmin::instance()->refresh();
+                    page->status_->setText(QStringLiteral(
+                        "The OVTV session expired. Signing in again…"));
+                    return;
+                }
                 page->key_.clear();
                 page->storeSession();
                 page->status_->setText(

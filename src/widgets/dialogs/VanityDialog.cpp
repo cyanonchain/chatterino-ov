@@ -2081,7 +2081,7 @@ void VanityDialog::buildUi()
     this->tabs_->addTab(this->ovtvPage_, QStringLiteral("OVTV"));
     this->tabs_->addTab(this->sevenTVBadgePage_, QStringLiteral("7TV"));
     this->tabs_->addTab(this->paintPage_, QStringLiteral("Paints"));
-    this->tabs_->addTab(this->moltorinoBadgePage_, QStringLiteral("Moltorino"));
+    this->tabs_->addTab(this->moltorinoBadgePage_, QStringLiteral("Chatterino OV"));
     this->tabs_->addTab(this->layoutPage_, QStringLiteral("Order"));
     this->ovtvRetry_ = new QTimer(this);
     this->ovtvRetry_->setSingleShot(true);
@@ -2097,7 +2097,7 @@ void VanityDialog::buildUi()
     this->tabs_->setTabToolTip(3, QStringLiteral("OVTV cosmetics"));
     this->tabs_->setTabToolTip(4, QStringLiteral("7TV badge"));
     this->tabs_->setTabToolTip(5, QStringLiteral("7TV paint"));
-    this->tabs_->setTabToolTip(6, QStringLiteral("Moltorino badge"));
+    this->tabs_->setTabToolTip(6, QStringLiteral("Chatterino OV badge"));
     this->tabs_->setTabToolTip(7, QStringLiteral("Badge order and visibility"));
     this->mainLayout_->addWidget(this->tabs_, 1);
     QObject::connect(this->tabs_, &QTabWidget::currentChanged, this,
@@ -2474,7 +2474,7 @@ QWidget *VanityDialog::buildMoltorinoBadgeTab()
     layout->setContentsMargins(7, 7, 7, 7);
     layout->setSpacing(6);
 
-    auto *title = new QLabel(QStringLiteral("Moltorino badge"), page);
+    auto *title = new QLabel(QStringLiteral("Chatterino OV badge"), page);
     title->setObjectName(QStringLiteral("VanitySectionTitle"));
     layout->addWidget(title);
     this->moltorinoBadgeHint_ = new QLabel(page);
@@ -2503,7 +2503,7 @@ QWidget *VanityDialog::buildMoltorinoBadgeTab()
             this->refreshPreview();
         };
     addGallerySearch(layout, this->moltorinoBadgeGrid_,
-                     QStringLiteral("Search Moltorino badges"), page);
+                     QStringLiteral("Search Chatterino OV badges"), page);
     layout->addWidget(this->moltorinoBadgeGrid_, 1);
     return page;
 }
@@ -4548,7 +4548,7 @@ void VanityDialog::populateMoltorinoBadgeChoices()
     QVector<VanityChoice> choices;
     choices.reserve(int(catalog.size()) + 1);
     choices.push_back({{}, QStringLiteral("No badge"), {}, {},
-                       QStringLiteral("Do not show a Moltorino badge."), true});
+                       QStringLiteral("Do not show a Chatterino OV badge."), true});
     auto orderedCatalog = catalog;
     std::stable_partition(
         orderedCatalog.begin(), orderedCatalog.end(),
@@ -4582,7 +4582,7 @@ void VanityDialog::populateMoltorinoBadgeChoices()
     if (catalog.empty())
     {
         this->moltorinoBadgeHint_->setText(
-            QStringLiteral("Loading the Moltorino badge collection..."));
+            QStringLiteral("Loading the Chatterino OV badge collection..."));
         this->moltorinoBadgeHint_->show();
     }
     else if (assigned.empty())
@@ -4966,7 +4966,7 @@ void VanityDialog::refreshPreview()
             &MoltorinoSupporterBadge::categoryId);
         if (selected != moltorinoBadges.end())
         {
-            addBadge(QStringLiteral("m"), QStringLiteral("Moltorino"),
+            addBadge(QStringLiteral("m"), QStringLiteral("Chatterino OV"),
                      selected->emote);
         }
     }
@@ -5999,7 +5999,7 @@ QString VanityDialog::layoutDisplayName(const QString &key) const
     }
     if (key == QStringLiteral("m"))
     {
-        return QStringLiteral("Moltorino");
+        return QStringLiteral("Chatterino OV");
     }
     if (key == QStringLiteral("bl"))
     {

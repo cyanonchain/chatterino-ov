@@ -78,8 +78,12 @@ enum class MessageElementFlag : int64_t {
     ChannelPointReward = (1LL << 8),
     ChannelPointRewardImage = ChannelPointReward | EmoteImage,
 
-    // unused: (1LL << 9),
-    // unused: (1LL << 10),
+    /// Native cosmetic that an OVTV profile replaces while that profile exists.
+    OvtvNativeCosmetic = (1LL << 9),
+    /// Badge created from an OVTV profile. Layout replaces it with the current profile.
+    OvtvAppliedCosmetic = (1LL << 10),
+    /// Username text that follows the sender's or reply target's OVTV display name.
+    OvtvDisplayName = (1LL << 47),
 
     BitsStatic = (1LL << 11),
     BitsAnimated = (1LL << 12),

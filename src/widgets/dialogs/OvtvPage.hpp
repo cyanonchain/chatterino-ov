@@ -23,7 +23,9 @@ class OvtvPage : public QWidget
     Q_OBJECT
 
 public:
-    explicit OvtvPage(QWidget *parent);
+    explicit OvtvPage(QWidget *parent, bool adminEditor = false);
+    /// Load another user's OVTV profile into the admin editor.
+    void setAdminTarget(const QString &login);
     OvtvProfile selection() const;
     void setUiScale(float scale);
     void updateVisibleTiles(bool continuousOnly = false);
@@ -92,6 +94,9 @@ private:
     QPushButton *refresh_{};
     Category category_ = Category::Paint;
     bool dirty_ = false;
+    bool admin_ = false;
+    bool adminEditor_ = false;
+    QWidget *connectionRow_{};
     bool busy_ = false;
     float uiScale_ = 1.F;
 };

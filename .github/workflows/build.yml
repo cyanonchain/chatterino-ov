@@ -1,528 +1,384 @@
----
 name: Build
 
 on:
   push:
-    branches:
-      - chatterino7
-      - "bugfix-release/**"
-      - "release/*"
+    tags: ["[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+"]
+    branches: [chatterino7, "bugfix-release/**", "release/*"]
   pull_request:
+  merge_group:
   workflow_dispatch:
     inputs:
-      buildType:
-        description: "Build type"
-        required: true
+      platform:
+        description: Build target
         type: choice
-        default: "auto"
-        options:
-          - auto
-          - nightly
-          - stable
-  merge_group:
+        default: all
+        options: [all, win-x64, win-arm64, osx-arm64, linux-x64]
+      buildType:
+        description: Build label (auto detects a version tag at HEAD)
+        type: choice
+        default: auto
+        options: [auto, nightly, stable]
+
+permissions:
+  contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.event_name }}-${{ github.ref }}-${{ inputs.platform || 'all' }}-${{ inputs.buildType || 'auto' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
-  C2_ENABLE_LTO: ${{ github.ref == 'refs/heads/chatterino7' || startsWith(github.ref, 'refs/heads/bugfix-release') || startsWith(github.ref, 'refs/heads/release/')}}
-  CHATTERINO_REQUIRE_CLEAN_GIT: On
-  CHATTERINO_BUILD_TYPE: ${{ case(inputs.buildType != '', inputs.buildType, 'auto') }}
+  QT_VERSION: 6.9.3
   CONAN_VERSION: 2.28.1
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  CHATTERINO_REQUIRE_CLEAN_GIT: "ON"
 
 jobs:
-  build-ubuntu-docker:
-    # Our Ubuntu builds are built using Docker images that have been pre-published.
-    # This speeds up builds for us since we do some pre-building of packages that takes a long time
-    # However, this means if you need to add a dependency to the build, you'll need to do that
-    # in the https://github.com/Chatterino/docker repository first.
-    name: "Build Ubuntu in Docker"
+  plan:
     runs-on: ubuntu-latest
-    container: ${{ matrix.container }}
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            container: ghcr.io/chatterino/chatterino2-build-ubuntu-22.04:latest
-            qt-version: 6.7.2
-            force-lto: false
-            skip-artifact: false
-            build-appimage: true
-            plugins: true
-    env:
-      C2_ENABLE_LTO: ${{ matrix.force-lto }}
-
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+      nightly: ${{ steps.resolve.outputs.nightly }}
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
-          fetch-depth: 0 # allows for tags access
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Fix git permission error
+      - name: Resolve targets and build label
+        id: resolve
+        env:
+          TARGET: ${{ inputs.platform || 'all' }}
+          LABEL: ${{ inputs.buildType || 'auto' }}
+        shell: python
         run: |
-          git config --global --add safe.directory '*'
+          import json, os, pathlib, re, subprocess
 
-      - name: Determine build type
-        id: build-type
-        shell: bash
-        run: |
-          if [ "${CHATTERINO_BUILD_TYPE}" = "auto" ]; then
-            if git describe --exact-match --match 'v*'; then
-              echo "Auto - found release tag format"
-              echo "NIGHTLY_BUILD=Off" >> "$GITHUB_OUTPUT"
-            else
-              echo "Auto - did not find release tag format"
-              echo "NIGHTLY_BUILD=On" >> "$GITHUB_OUTPUT"
-            fi
-          elif [ "${CHATTERINO_BUILD_TYPE}" = "nightly" ]; then
-            echo "Override to nightly"
-            echo "NIGHTLY_BUILD=On" >> "$GITHUB_OUTPUT"
-          elif [ "${CHATTERINO_BUILD_TYPE}" = "stable" ]; then
-            echo "Override to stable"
-            echo "NIGHTLY_BUILD=Off" >> "$GITHUB_OUTPUT"
-          else
-            echo "Error: no build type variable set"
-            exit 1
-          fi
-
-      - name: Install native dependencies
-        run: |
-          apt-get update
-          apt-get install -y nasm meson ninja-build pkg-config libwebp-dev libwebkit2gtk-4.1-dev libjson-glib-dev libsecret-1-dev unzip curl python3 libicu70
-          pkg-config --atleast-version=2.42 webkit2gtk-4.1
-          bash .CI/build-video-dependencies.sh
-
-      - name: Build
-        run: |
-          mkdir build
-          cd build
-          CXXFLAGS=-fno-sized-deallocation cmake \
-            -DCMAKE_INSTALL_PREFIX=appdir/usr/ \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DPAJLADA_SETTINGS_USE_BOOST_FILESYSTEM=On \
-            -DUSE_PRECOMPILED_HEADERS=OFF \
-            -DCMAKE_EXPORT_COMPILE_COMMANDS=On \
-            -DCHATTERINO_LTO="$C2_ENABLE_LTO" \
-            -DCHATTERINO_STATIC_QT_BUILD=On \
-            -DCHATTERINO_NIGHTLY_BUILD=${{ steps.build-type.outputs.NIGHTLY_BUILD }} \
-            -DFORCE_JSON_GENERATION=Off \
-            -DCHATTERINO_PLUGINS=${{ case(matrix.plugins, 'On', 'Off') }} \
-            -DMOLTORINO_VELOPACK=On \
-            -DCMAKE_PREFIX_PATH="$MOLTORINO_VIDEO_PREFIX;$Qt6_DIR/lib/cmake" \
-            -DMOLTORINO_MEDIA_TOOLS_DIR="$MOLTORINO_VIDEO_PREFIX/support/media" \
-            ..
-          cmake --build . --parallel 4
-
-      - name: Package - AppImage (Ubuntu)
-        if: matrix.build-appimage
-        run: |
-          cd build
-          sh ./../.CI/CreateAppImage.sh
-
-      - name: Upload artifact - AppImage (Ubuntu)
-        if: matrix.build-appimage
-        uses: actions/upload-artifact@v7
-        with:
-          name: Chatterino-x86_64-Qt-${{ matrix.qt-version }}.AppImage
-          path: build/ChatterinoOV-x86_64.AppImage
-
-      - name: Package Velopack (Ubuntu)
-        if: matrix.build-appimage
-        run: |
-          curl --fail --location --retry 3 --output /tmp/dotnet-install.sh https://dot.net/v1/dotnet-install.sh
-          bash /tmp/dotnet-install.sh --channel 8.0 --runtime dotnet --install-dir "$HOME/.dotnet"
-          export PATH="$HOME/.dotnet:$PATH"
-          bash .CI/package-velopack-unix.sh \
-            --platform linux \
-            --pack-dir build/ChatterinoOV.AppDir \
-            --output-dir build/velopack-linux
-
-      - name: Upload artifact - Velopack (Ubuntu)
-        if: matrix.build-appimage
-        uses: actions/upload-artifact@v7
-        with:
-          name: chatterino-velopack-linux-x64
-          path: build/velopack-linux
+          targets = [
+              dict(id="win-x64", os="windows-2022", arch="x64"),
+              dict(id="win-arm64", os="windows-11-arm", arch="arm64"),
+              dict(id="osx-arm64", os="macos-26", arch="arm64"),
+              dict(id="linux-x64", os="ubuntu-latest", arch="x64",
+                   image="ghcr.io/chatterino/chatterino2-build-ubuntu-22.04:latest"),
+          ]
+          release = os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF_TYPE") == "tag"
+          if release:
+              cmake = pathlib.Path("CMakeLists.txt").read_text()
+              version = re.search(r"project\s*\(\s*chatterino\s+VERSION\s+(\d+\.\d+\.\d+)\b", cmake)[1]
+              if os.environ["GITHUB_REF_NAME"] not in (version, "v" + version):
+                  raise SystemExit(f"Release tag must match CMake version {version}")
+              targets = [t for t in targets if t["id"] != "win-arm64"]
+          selected = [t for t in targets if os.environ["TARGET"] in ("all", t["id"])]
+          if not selected:
+              raise SystemExit("Unknown build target")
+          label = os.environ["LABEL"]
+          tags = subprocess.check_output(["git", "tag", "--points-at", "HEAD"], text=True)
+          tagged = any(re.fullmatch(r"v?\d+\.\d+\.\d+", t) for t in tags.splitlines())
+          stable = release or label == "stable" or (label == "auto" and tagged)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("matrix=" + json.dumps({"include": selected}), file=output)
+              print("nightly=" + ("OFF" if stable else "ON"), file=output)
 
   build:
-    name: "Build ${{ matrix.os }}, Qt ${{ matrix.qt-version }} (LTO:${{ matrix.force-lto }})"
-    runs-on: ${{ matrix.os }}
+    needs: plan
+    name: Build ${{ matrix.id }}
     strategy:
-      matrix:
-        include:
-          # Windows
-          - os: windows-2022
-            qt-version: 6.9.3
-            force-lto: true
-            skip-artifact: false
-          # Windows on ARM
-          - os: windows-11-arm
-            qt-version: 6.9.3
-            force-lto: true
-            skip-artifact: false
-          # macOS (ARM)
-          - os: macos-26
-            qt-version: 6.9.3
-            force-lto: true
-            skip-artifact: false
-
       fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
     env:
-      C2_ENABLE_LTO: ${{ matrix.force-lto }}
-      C2_ARCH: ${{ case(endsWith(matrix.os, '-arm') || startsWith(matrix.os, 'macos'), 'arm', 'x86-64') }}
+      TARGET: ${{ matrix.id }}
+      # Linux uses the prebuilt Qt kit in the Ubuntu image.
+      LTO: ${{ matrix.id != 'linux-x64' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'ON' || 'OFF' }}
+      VELOPACK: ${{ matrix.id == 'win-arm64' && 'OFF' || 'ON' }}
+      NIGHTLY: ${{ needs.plan.outputs.nightly }}
 
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           submodules: recursive
-          fetch-depth: 0 # allows for tags access
+          persist-credentials: false
 
-      - name: Determine build type
-        id: build-type
-        shell: bash
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
         run: |
-          if [ "${CHATTERINO_BUILD_TYPE}" = "auto" ]; then
-            if git describe --exact-match --match 'v*'; then
-              echo "Auto - found release tag format"
-              echo "NIGHTLY_BUILD=Off" >> "$GITHUB_OUTPUT"
-            else
-              echo "Auto - did not find release tag format"
-              echo "NIGHTLY_BUILD=On" >> "$GITHUB_OUTPUT"
-            fi
-          elif [ "${CHATTERINO_BUILD_TYPE}" = "nightly" ]; then
-            echo "Override to nightly"
-            echo "NIGHTLY_BUILD=On" >> "$GITHUB_OUTPUT"
-          elif [ "${CHATTERINO_BUILD_TYPE}" = "stable" ]; then
-            echo "Override to stable"
-            echo "NIGHTLY_BUILD=Off" >> "$GITHUB_OUTPUT"
-          else
-            echo "Error: no build type variable set"
-            exit 1
-          fi
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          apt-get update
+          apt-get install -y --no-install-recommends nasm meson ninja-build pkg-config libwebp-dev \
+            libwebkit2gtk-4.1-dev libjson-glib-dev libsecret-1-dev unzip curl python3 libicu70 perl zlib1g-dev
+          pkg-config --atleast-version=2.42 webkit2gtk-4.1
+          echo "MOLTORINO_VIDEO_PREFIX=$GITHUB_WORKSPACE/build/video/install" >> "$GITHUB_ENV"
 
-      - name: Install Qt6
-        if: startsWith(matrix.qt-version, '6.')
-        uses: jurplel/install-qt-action@v4.3.1
-        with:
-          cache: true
-          cache-key-prefix: ${{ runner.os }}-${{ runner.arch }}-QtCache-${{ matrix.qt-version }}-v3
-          modules: qtimageformats
-          version: ${{ matrix.qt-version }}
-
-      # WINDOWS
-      - name: Enable Developer Command Prompt (Windows)
-        if: startsWith(matrix.os, 'windows')
-        uses: Chatterino/msvc-dev-cmd@v2.0.5
-        with:
-          arch: ${{env.C2_ARCH == 'arm' && 'arm64' || 'x64' }}
-          vsversion: ${{ matrix.os == 'windows-2022' && '2022' || '' }}
-
-      - name: Setup sccache (Windows)
-        # sccache v0.7.4
-        uses: hendrikmuhs/ccache-action@v1.2.23
-        if: startsWith(matrix.os, 'windows')
-        with:
-          variant: sccache
-          # only save on on the default (master) branch
-          save: ${{ github.event_name == 'push' }}
-          key: sccache-build-v5-${{ matrix.os }}-${{ runner.arch }}-${{ matrix.qt-version }}
-          restore-keys: |
-            sccache-build-v5-${{ matrix.os }}-${{ runner.arch }}-${{ matrix.qt-version }}
-
-      - name: Cache conan packages (Windows/macOS)
-        if: startsWith(matrix.os, 'windows') || startsWith(matrix.os, 'macos')
+      - name: Cache Linux video libraries and converters
+        if: runner.os == 'Linux'
+        id: video
         uses: actions/cache@v5
         with:
-          key: ${{ runner.os }}-${{ runner.arch }}-conan-toolchain-v6-${{ matrix.os }}-${{ hashFiles('**/conanfile.py') }}-QT6
-          path: ~/.conan2/
+          path: build/video/install
+          key: video-jammy-x64-v1-${{ hashFiles('.CI/build-video-dependencies.sh', 'resources/licenses/ffmpeg-source.txt') }}
 
-      - name: Setup Python (Windows/macOS)
-        uses: actions/setup-python@v6
-        if: startsWith(matrix.os, 'windows') || startsWith(matrix.os, 'macos')
+      - name: Build Linux video dependencies
+        if: runner.os == 'Linux' && steps.video.outputs.cache-hit != 'true'
+        run: |
+          export MOLTORINO_VIDEO_WORKSPACE="$GITHUB_WORKSPACE/build/video"
+          bash .CI/build-video-dependencies.sh
+
+      - name: Install macOS build tools
+        if: runner.os == 'macOS'
+        run: brew install rapidjson p7zip ninja nasm pkg-config
+
+      - uses: actions/setup-python@v6
+        if: runner.os != 'Linux'
         with:
           python-version: "3.13"
 
-      - name: Install and Setup Conan (Windows/macOS)
-        if: startsWith(matrix.os, 'windows') || startsWith(matrix.os, 'macos')
-        run: |
-          python3 -m pip install conan==${{env.CONAN_VERSION}}
-          conan --version
-          conan profile detect -f
-        shell: bash
+      - name: Install Qt
+        if: runner.os != 'Linux'
+        uses: jurplel/install-qt-action@v4.3.1
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtimageformats
+          cache: true
+          cache-key-prefix: qt-${{ matrix.id }}-${{ env.QT_VERSION }}
 
-      - name: Install dependencies (Windows)
-        if: startsWith(matrix.os, 'windows')
+      - name: Activate MSVC
+        if: runner.os == 'Windows'
+        uses: Chatterino/msvc-dev-cmd@v2.0.5
+        with:
+          arch: ${{ matrix.arch }}
+          vsversion: ${{ matrix.arch == 'x64' && '2022' || '' }}
+
+      - name: Cache Windows compilation
+        if: runner.os == 'Windows'
+        uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          variant: sccache
+          save: ${{ github.event_name == 'push' }}
+          key: ov-${{ matrix.id }}-${{ env.QT_VERSION }}-${{ env.LTO }}
+
+      - name: Restore Conan packages
+        if: runner.os != 'Linux'
+        uses: actions/cache@v5
+        with:
+          path: ~/.conan2
+          key: conan-${{ matrix.os }}-${{ env.CONAN_VERSION }}-v1-${{ hashFiles('conanfile.py', 'conan.lock') }}
+
+      - name: Install Conan dependencies and stage media
+        if: runner.os != 'Linux'
+        id: conan
         run: |
+          python -m pip install "conan==$CONAN_VERSION"
+          conan profile detect --force
+          args=()
+          if [[ "$TARGET" == *-arm64 ]]; then
+            args+=(-s:h arch=armv8)
+          fi
           mkdir -p build
           cd build
-          conan install .. \
-              -s:a compiler.cppstd=20 \
-              -s:a build_type=Release \
-              -c tools.cmake.cmaketoolchain:generator="Ninja" \
-              -b missing \
-              -c tools.build:jobs=4 \
-              --output-folder=. \
-              -o with_openssl3=True \
-              -o "ffmpeg/*:with_libdav1d=False" \
-              -o "ffmpeg/*:enable_decoders=h264,hevc,vp8,vp9,mpeg4,mjpeg,png,gif,webp"
+          conan install .. "${args[@]}" -s:a compiler.cppstd=20 -s:a build_type=Release \
+            -c tools.cmake.cmaketoolchain:generator=Ninja -c tools.build:jobs="$CMAKE_BUILD_PARALLEL_LEVEL" \
+            --build=missing --output-folder=. -o with_openssl3=True \
+            -o "ffmpeg/*:with_libdav1d=False" \
+            -o "ffmpeg/*:enable_decoders=h264,hevc,vp8,vp9,mpeg4,mjpeg,png,gif,webp"
           conan cache clean --source --build --download "*"
-        shell: bash
 
-      - name: Debug FFmpeg build failure (Windows)
-        if: failure() && startsWith(matrix.os, 'windows')
-        shell: pwsh
+      - name: Show failed dependency logs
+        if: failure() && steps.conan.outcome == 'failure'
+        run: find "$HOME/.conan2" -name config.log -type f -exec tail -n 100 {} \;
+
+      - name: Configure Release
         run: |
-          Get-ChildItem "$env:USERPROFILE\.conan2" -Recurse -Filter config.log -ErrorAction SilentlyContinue |
-            ForEach-Object {
-              Write-Host $_.FullName
-              Get-Content $_.FullName -Tail 250
-            }
+          args=()
+          case "$RUNNER_OS" in
+            Windows)
+              args+=(-DUSE_PRECOMPILED_HEADERS=ON -DCHATTERINO_SPELLCHECK=ON
+                -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+                "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Z7"
+                "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO"
+                -DMOLTORINO_WINDOWS_APP_ID=OVTV.ChatterinoOV)
+              if [[ "$TARGET" == win-arm64 ]]; then
+                args+=(-DSKIP_JSON_GENERATION=ON)
+              fi
+              ;;
+            macOS)
+              args+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_OSX_ARCHITECTURES=arm64
+                -DUSE_PRECOMPILED_HEADERS=OFF -DCHATTERINO_NO_AVIF_PLUGIN=ON)
+              ;;
+            Linux)
+              export CXXFLAGS=-fno-sized-deallocation
+              args+=(-DUSE_PRECOMPILED_HEADERS=OFF -DCHATTERINO_STATIC_QT_BUILD=ON
+                -DPAJLADA_SETTINGS_USE_BOOST_FILESYSTEM=ON
+                "-DCMAKE_INSTALL_PREFIX=$PWD/build/appdir/usr"
+                "-DCMAKE_PREFIX_PATH=$MOLTORINO_VIDEO_PREFIX;$Qt6_DIR/lib/cmake"
+                "-DMOLTORINO_MEDIA_TOOLS_DIR=$MOLTORINO_VIDEO_PREFIX/support/media")
+              ;;
+          esac
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            args+=(-DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake)
+          fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCHATTERINO_NIGHTLY_BUILD="$NIGHTLY" -DCHATTERINO_LTO="$LTO" \
+            -DCHATTERINO_PLUGINS=ON -DFORCE_JSON_GENERATION=OFF \
+            -DMOLTORINO_VELOPACK="$VELOPACK" -DMOLTORINO_UPDATE_CHANNEL=stable "${args[@]}"
 
-      - name: Build (Windows)
-        if: startsWith(matrix.os, 'windows')
-        shell: pwsh
+      - name: Compile Chatterino OV
         run: |
-          cd build
-          cmake `
-              -G Ninja `
-              -DCMAKE_BUILD_TYPE=Release `
-              "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Z7" `
-              "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF" `
-              -DCMAKE_TOOLCHAIN_FILE="conan_toolchain.cmake" `
-              -DUSE_PRECOMPILED_HEADERS=ON `
-              -DBUILD_WITH_CRASHPAD=Off `
-              -DCHATTERINO_LTO="$Env:C2_ENABLE_LTO" `
-              -DFORCE_JSON_GENERATION=${{ env.C2_ARCH == 'arm' && 'Off' || 'On' }} `
-              -DSKIP_JSON_GENERATION=${{ env.C2_ARCH == 'arm' && 'On' || 'Off' }} `
-              -DCHATTERINO_NIGHTLY_BUILD="${{ steps.build-type.outputs.NIGHTLY_BUILD }}" `
-              -DCHATTERINO_SPELLCHECK=On `
-              -DMOLTORINO_VELOPACK=On `
-              -DMOLTORINO_WINDOWS_APP_ID=OVTV.ChatterinoOV `
-              ..
-          cmake --build . --parallel 4
+          cmake --build build
+          mkdir -p build/dist
 
-      - name: Prepare build dir (windows)
-        if: startsWith(matrix.os, 'windows')
+      - name: Stage Windows runtime, ZIP and symbols
+        if: runner.os == 'Windows'
         working-directory: build
+        shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $arch = '${{ matrix.arch }}'
           windeployqt bin/ChatterinoOV.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Chatterino2/ --force-openssl
-          cp bin/ChatterinoOV.exe Chatterino2/
-          cp -r bin/licenses Chatterino2/
+          Copy-Item bin/ChatterinoOV.exe, bin/licenses Chatterino2/ -Recurse
+          # Conan already staged OpenSSL and support/media.
           Get-ChildItem bin/support -Exclude media | Copy-Item -Destination Chatterino2/support -Recurse -Force
-          if (Test-Path bin/velopack_libc.dll) { cp bin/velopack_libc.dll Chatterino2/ }
-          if (Test-Path bin/moltorino-build-identity.json) { cp bin/moltorino-build-identity.json Chatterino2/ }
-          ..\.CI\deploy-crt.ps1 Chatterino2 -Architecture ${{ env.C2_ARCH == 'arm' && 'arm64' || 'x64' }}
-          7z a bin/chatterino-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.pdb.7z bin/ChatterinoOV.pdb
+          if ($env:VELOPACK -eq 'ON') {
+            Copy-Item bin/velopack_libc.dll, bin/moltorino-build-identity.json Chatterino2/
+          }
+          ../.CI/deploy-crt.ps1 Chatterino2 -Architecture $arch
+          $label = if ($arch -eq 'arm64') { 'Experimental-ARM64-chatterino-windows' } else { 'chatterino-windows-x86-64' }
+          7z a "dist/$label-Qt-$env:QT_VERSION.zip" Chatterino2/
+          if (!(Test-Path bin/ChatterinoOV.pdb)) { throw 'Missing Windows symbols' }
+          7z a "dist/ChatterinoOV-$env:TARGET.pdb.7z" bin/ChatterinoOV.pdb
 
-      - name: Package (windows)
-        if: startsWith(matrix.os, 'windows')
+      - name: Deploy and package Apple Silicon DMG
+        if: runner.os == 'macOS'
         working-directory: build
-        run: |
-          7z a chatterino-windows-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.zip Chatterino2/
-
-      - name: Upload artifact (Windows - binary)
-        if: startsWith(matrix.os, 'windows') && !matrix.skip-artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: chatterino-windows-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.zip
-          path: build/chatterino-windows-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.zip
-
-      - name: Upload artifact (Windows - symbols)
-        if: startsWith(matrix.os, 'windows') && !matrix.skip-artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: chatterino-windows-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}-symbols.pdb.7z
-          path: build/bin/chatterino-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.pdb.7z
-
-      - name: Setup .NET (Windows Velopack)
-        if: matrix.os == 'windows-2022'
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-
-      - name: Package Velopack (Windows)
-        if: matrix.os == 'windows-2022'
-        shell: pwsh
-        run: |
-          .\.CI\package-velopack.ps1 -PackDir build\Chatterino2 -OutputDir build\velopack-windows
-
-      - name: Upload artifact (Windows - Velopack)
-        if: matrix.os == 'windows-2022' && !matrix.skip-artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: chatterino-velopack-windows-x64
-          path: build/velopack-windows
-
-      # MACOS
-      # Build native Apple Silicon dependencies; libvpx cannot configure with dual architecture flags.
-      - name: Install dependencies (MacOS)
-        if: startsWith(matrix.os, 'macos')
-        run: |
-          brew install rapidjson p7zip create-dmg tree ninja nasm pkg-config
-        shell: bash
-
-      - name: Install conan dependencies (macOS)
-        if: startsWith(matrix.os, 'macos')
-        run: |
-          mkdir -p build
-          cd build
-          conan install .. \
-              -s:a compiler.cppstd=20 \
-              -s:a build_type=Release \
-              -c tools.cmake.cmaketoolchain:generator=Ninja \
-              -s:h arch=armv8 \
-              -b missing \
-              -c tools.build:jobs=4 \
-              --output-folder=. \
-              -o with_openssl3=True \
-              -o "ffmpeg/*:with_libdav1d=False" \
-              -o "ffmpeg/*:enable_decoders=h264,hevc,vp8,vp9,mpeg4,mjpeg,png,gif,webp"
-          conan cache clean --source --build --download "*"
-        shell: bash
-
-      - name: Debug Conan failure (macOS)
-        if: failure() && startsWith(matrix.os, 'macos')
-        shell: bash
-        run: |
-          find "$HOME/.conan2" -name config.log -type f | while IFS= read -r file; do
-            echo "===== $file ====="
-            tail -n 250 "$file"
-          done
-
-      - name: Build (MacOS)
-        if: startsWith(matrix.os, 'macos')
-        run: |
-          mkdir -p build
-          cd build
-          cmake \
-              -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="conan_toolchain.cmake" \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
-              -DUSE_PRECOMPILED_HEADERS=OFF \
-              -DCHATTERINO_LTO="$C2_ENABLE_LTO" \
-              -DCHATTERINO_NO_AVIF_PLUGIN=On \
-              -DCMAKE_OSX_ARCHITECTURES=arm64 \
-              -DFORCE_JSON_GENERATION=Off \
-              -DCHATTERINO_NIGHTLY_BUILD=${{ steps.build-type.outputs.NIGHTLY_BUILD }} \
-              -DMOLTORINO_VELOPACK=On \
-              ..
-          cmake --build . --parallel 4
-        shell: bash
-
-      - name: Package (MacOS)
-        if: startsWith(matrix.os, 'macos')
         env:
-          OUTPUT_DMG_PATH: chatterino-macos-Qt-${{ matrix.qt-version}}-arm64.dmg
           APP_BUNDLE_PATH: ChatterinoOV.app
+          OUTPUT_DMG_PATH: dist/Chatterino-macOS-13.0-arm64.dmg
+          MACOS_CODESIGN_CERTIFICATE: "-"
         run: |
-          set -ex
-          ls -la
-          pwd
-          ls -la build || true
-          cd build
-          export MACOS_CODESIGN_CERTIFICATE="-"
-          echo "-> $MACOS_CODESIGN_CERTIFICATE"
+          curl -fsSL --retry 3 -o kimg.zip "https://github.com/nerixyz/kimageformats-binaries/releases/download/cont/kimageformats-macos-14-$QT_VERSION.zip"
+          bash ../.CI/MacDeploy.sh
+          bash ../.CI/CreateDMG.sh
+          test -s "$OUTPUT_DMG_PATH"
 
-          echo "Downloading kimageformats plugins"
-          curl -SsfLo kimg.zip "https://github.com/nerixyz/kimageformats-binaries/releases/download/cont/kimageformats-macos-14-${{ matrix.qt-version}}.zip"
-
-          ./../.CI/MacDeploy.sh
-
-          ls -la "${APP_BUNDLE_PATH}/Contents/Frameworks"
-
-          ./../.CI/CreateDMG.sh
-        shell: bash
-
-      - name: Upload artifact (MacOS)
-        if: startsWith(matrix.os, 'macos')
-        uses: actions/upload-artifact@v7
-        with:
-          name: chatterino-macos-Qt-${{ matrix.qt-version }}-arm64.dmg
-          path: build/chatterino-macos-Qt-${{ matrix.qt-version }}-arm64.dmg
-
-      - name: Setup .NET (macOS Velopack)
-        if: startsWith(matrix.os, 'macos')
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-
-      - name: Package Velopack (macOS)
-        if: startsWith(matrix.os, 'macos')
+      - name: Stage Linux AppDir and AppImage
+        if: runner.os == 'Linux'
         working-directory: build
         run: |
-          bash ../.CI/package-velopack-unix.sh \
-            --platform macos \
-            --pack-dir ChatterinoOV.app \
-            --output-dir velopack-macos
-        shell: bash
+          sh ../.CI/CreateAppImage.sh
+          mv ChatterinoOV-x86_64.AppImage dist/
 
-      - name: Upload artifact (macOS - Velopack)
-        if: startsWith(matrix.os, 'macos')
+      - name: Install .NET 8 for Velopack
+        if: env.VELOPACK == 'ON'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build Windows installer and feed
+        if: matrix.id == 'win-x64'
+        shell: pwsh
+        run: ./.CI/package-velopack.ps1 -PackDir build/Chatterino2 -OutputDir build/updates
+
+      - name: Build Unix installer and verify feed
+        if: runner.os != 'Windows'
+        working-directory: build
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bash ../.CI/package-velopack-unix.sh --platform macos --pack-dir ChatterinoOV.app --output-dir updates
+          else
+            bash ../.CI/package-velopack-unix.sh --platform linux --pack-dir ChatterinoOV.AppDir --output-dir updates
+          fi
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          target = os.environ["TARGET"]
+          channel = target + "-stable"
+          root = pathlib.Path("updates")
+          feed = json.loads((root / f"releases.{channel}.json").read_text(encoding="utf-8-sig"))
+          asset, = [a for a in feed["Assets"] if a["Type"] == "Full" and a["PackageId"] == "OVTV.ChatterinoOV"]
+          package = root / asset["FileName"]
+          digest = hashlib.sha256()
+          with package.open("rb") as stream:
+              for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                  digest.update(chunk)
+          if package.stat().st_size != asset["Size"] or digest.hexdigest() != asset["SHA256"].lower():
+              raise SystemExit("Velopack package does not match feed")
+          pattern = "*.pkg" if target == "osx-arm64" else "*.AppImage"
+          if not any(p.stat().st_size for p in root.glob(pattern)):
+              raise SystemExit("Missing Velopack installer")
+          PY
+
+      - name: Upload standalone builds and symbols
         uses: actions/upload-artifact@v7
         with:
-          name: chatterino-velopack-macos-arm64
-          path: build/velopack-macos
+          name: ChatterinoOV-${{ matrix.id }}
+          path: build/dist/
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload Velopack installer and feed
+        if: env.VELOPACK == 'ON'
+        uses: actions/upload-artifact@v7
+        with:
+          name: chatterino-velopack-${{ matrix.id == 'win-x64' && 'windows-x64' || matrix.id == 'osx-arm64' && 'macos-arm64' || matrix.id }}
+          path: build/updates/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/release.yml
 
   create-release:
-    needs: [build-ubuntu-docker, build]
+    name: Publish nightly prerelease
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/chatterino7'
     runs-on: ubuntu-latest
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/chatterino7')
     permissions:
-      contents: write # create release
-
+      contents: write
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0 # allows for tags access
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v8
-        name: Download artifacts
         with:
-          path: release-artifacts/
+          pattern: ChatterinoOV-*
+          path: release-artifacts
           merge-multiple: true
 
-      - name: Rename artifacts
+      - name: Prepare release notes and checksums
         run: |
-          ls -l
-          # Rename the native Apple Silicon build to indicate its deployment target
-          mv chatterino-macos-Qt-6.9.3-arm64.dmg Chatterino-macOS-13.0-arm64.dmg
-          # Rename Windows ARM64 to indicate that it's not well tested
-          mv chatterino-windows-arm-Qt-6.9.3.zip Experimental-ARM64-chatterino-windows-Qt-6.9.3.zip
-        working-directory: release-artifacts
-        shell: bash
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Format changes
-        id: format-changes
-        run: |
-          delimiter=$(openssl rand -hex 32)
+          range=HEAD
+          if git rev-parse --verify --quiet refs/tags/nightly-build >/dev/null && ! git diff --quiet refs/tags/nightly-build HEAD; then
+            range=refs/tags/nightly-build..HEAD
+          fi
           {
-            echo "changelog<<$delimiter"
-            python3 ./.CI/format-recent-changes.py
-            echo $delimiter
-          } >> "$GITHUB_OUTPUT"
-        shell: bash
+            echo "Chatterino OV nightly from $GITHUB_SHA"
+            echo
+            echo "### Recent changes"
+            git log -n 20 --format='- %s (%h)' "$range"
+          } > nightly-notes.md
+          cd release-artifacts
+          sha256sum -- * > SHA256SUMS.txt
 
-      - name: Create release
+      - name: Update nightly prerelease
         uses: ncipollo/release-action@v1.21.0
         with:
           replacesArtifacts: true
           allowUpdates: true
           artifactErrorsFailBuild: true
           artifacts: "release-artifacts/*"
-          body: ${{ steps.format-changes.outputs.changelog }}
+          bodyFile: nightly-notes.md
           prerelease: true
           name: Nightly Release
           tag: nightly-build
+          commit: ${{ github.sha }}
 
-      - name: Update nightly-build tag
-        run: |
-          git tag -f nightly-build
-          git push -f origin nightly-build
-        shell: bash
+      - name: Point nightly tag at the packaged commit
+        run: git push --force origin "$GITHUB_SHA:refs/tags/nightly-build"

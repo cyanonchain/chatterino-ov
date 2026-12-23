@@ -1,0 +1,74 @@
+name: Publish Velopack release
+
+on:
+  workflow_call:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      # Keep each platform separate until its feed and payload are verified.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: chatterino-velopack-*
+          path: packages
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Validate installers and full packages for the tagged version
+        shell: python
+        run: |
+          import hashlib, json, os, pathlib, shutil
+
+          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          output = pathlib.Path("release")
+          output.mkdir()
+          platforms = [
+              ("windows-x64", "win-x64-stable", "*-Setup.exe"),
+              ("macos-arm64", "osx-arm64-stable", "*.pkg"),
+              ("linux-x64", "linux-x64-stable", "*.AppImage"),
+          ]
+          for artifact, channel, installer_pattern in platforms:
+              root = pathlib.Path("packages") / ("chatterino-velopack-" + artifact)
+              feed = root / f"releases.{channel}.json"
+              assets = json.loads(feed.read_text(encoding="utf-8-sig"))["Assets"]
+              if len(assets) != 1:
+                  raise SystemExit(f"Expected one full package in {feed}")
+              asset = assets[0]
+              if (asset["Type"], asset["PackageId"], asset["Version"]) != ("Full", "OVTV.ChatterinoOV", version):
+                  raise SystemExit(f"Wrong package identity or version in {feed}")
+              name = asset["FileName"]
+              if pathlib.Path(name).name != name or not name.endswith("-full.nupkg") or channel not in name:
+                  raise SystemExit(f"Unexpected package name in {feed}")
+              package = root / name
+              with package.open("rb") as stream:
+                  digest = hashlib.file_digest(stream, "sha256").hexdigest()
+              if package.stat().st_size != asset["Size"] or digest != asset["SHA256"].lower():
+                  raise SystemExit(f"Package integrity check failed for {channel}")
+              installers = list(root.glob(installer_pattern))
+              if len(installers) != 1 or not installers[0].stat().st_size:
+                  raise SystemExit(f"Expected one installer for {channel}")
+              for source in (installers[0], feed, package):
+                  destination = output / source.name
+                  if destination.exists():
+                      raise SystemExit(f"Duplicate release asset {source.name}")
+                  shutil.move(source, destination)
+
+      - name: Generate checksums
+        working-directory: release
+        run: sha256sum -- * > SHA256SUMS.txt
+
+      - name: Publish installers and API handoff files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "Chatterino OV ${GITHUB_REF_NAME#v}"

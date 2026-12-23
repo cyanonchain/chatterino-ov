@@ -98,32 +98,58 @@ _Note: This will add all Python-scripts to your `PATH`, conan being one of them.
 
 </details>
 
-Then in a terminal, configure conan to use `NMake Makefiles` as its generator:
+Then in a terminal, generate a Conan profile:
 
 1. Generate a new profile  
    `conan profile detect`
 
 #### Build
 
-Open up your terminal with the Visual Studio environment variables (e.g. `x64 Native Tools Command Prompt for VS 2022`), cd to the cloned chatterino2 directory and run the following commands:
+Velopack updates are available for the Windows x64 MSVC build. Install the [.NET 8 runtime](https://dotnet.microsoft.com/download/dotnet/8.0) before packaging. `dotnet --list-runtimes` must include a `Microsoft.NETCore.App 8.` line.
+
+Open a terminal with the Visual Studio environment variables (e.g. `x64 Native Tools Command Prompt for VS 2022`), cd to the cloned Chatterino OV directory and run the following commands. Ninja must be on your `PATH`. Replace the Qt path with your own MSVC 64-bit Qt install.
 
 ```cmd
 mkdir build
 cd build
-conan install .. -s build_type=Release -c tools.cmake.cmaketoolchain:generator="NMake Makefiles" --build=missing --output-folder=.
-cmake -G"NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="conan_toolchain.cmake" -DCMAKE_PREFIX_PATH="C:\Qt\6.5.3\msvc2019_64" ..
-nmake
+conan install .. -s:a compiler.cppstd=20 -s:a build_type=Release -c tools.cmake.cmaketoolchain:generator=Ninja -b missing --output-folder=. -o with_openssl3=True -o "ffmpeg/*:with_libdav1d=False" -o "ffmpeg/*:enable_decoders=h264,hevc,vp8,vp9,mpeg4,mjpeg,png,gif,webp"
+cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="conan_toolchain.cmake" -DCMAKE_PREFIX_PATH="C:\Qt\6.12.1\msvc2022_64" -DMOLTORINO_VELOPACK=ON -DMOLTORINO_WINDOWS_APP_ID=OVTV.ChatterinoOV ..
+cmake --build . --parallel
 ```
+
+The configure output must include `Velopack 1.2.0: enabled`.
+The app is `bin\ChatterinoOV.exe`. A Velopack build also writes `bin\velopack_libc.dll`, `bin\licenses\Velopack.txt`, and `bin\moltorino-build-identity.json`.
 
 To build a debug build, you'll also need to add the `-s compiler.runtime_type=Debug` flag to the `conan install` invocation. See [this StackOverflow post](https://stackoverflow.com/questions/59828611/windeployqt-doesnt-deploy-qwindowsd-dll-for-a-debug-application/75607313#75607313)
 To build with plugins add `-DCHATTERINO_PLUGINS=ON` to `cmake` command.
+Windows ARM builds do not publish a Velopack feed.
 
 #### Deploying Qt libraries
 
-Once Chatterino has finished building, to ensure all .dll's are available you can run this from the build directory:  
-`windeployqt bin/chatterino.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir bin/`
+Once Chatterino OV has finished building, stage a runtime directory from the build directory:
 
-Can't find windeployqt? You forgot to add your Qt bin directory (e.g. `C:\Qt\6.5.3\msvc2019_64\bin`) to your `PATH`
+```cmd
+windeployqt bin\ChatterinoOV.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Chatterino2\ --force-openssl
+copy bin\ChatterinoOV.exe Chatterino2\
+xcopy /E /I /Y bin\licenses Chatterino2\licenses
+copy bin\velopack_libc.dll Chatterino2\
+copy bin\moltorino-build-identity.json Chatterino2\
+powershell -ExecutionPolicy Bypass -File ..\.CI\deploy-crt.ps1 Chatterino2 -Architecture x64
+```
+
+Can't find windeployqt? You forgot to add your Qt bin directory (e.g. `C:\Qt\6.12.1\msvc2022_64\bin`) to your `PATH`
+
+#### Packaging the updater
+
+From the repository root, create the Velopack installer:
+
+```powershell
+.\.CI\package-velopack.ps1 -PackDir build\Chatterino2 -OutputDir build\velopack-windows
+```
+
+The installer is `build\velopack-windows\OVTV.ChatterinoOV-win-x64-stable-Setup.exe`.
+Install Chatterino OV from that Setup file. A zip or a copied `ChatterinoOV.exe` will not receive automatic updates.
+Keep `build\velopack-windows\releases.win-x64-stable.json` and `build\velopack-windows\OVTV.ChatterinoOV-15.5.3-win-x64-stable-full.nupkg` for the update upload.
 
 ### Developing in Qt Creator
 
@@ -144,7 +170,7 @@ Build results will be placed in a folder at the same level as the "chatterino2" 
 
 #### Producing standalone builds
 
-If you build Chatterino, the result directories will contain a `chatterino.exe` file in the `$OUTPUTDIR\release\` directory. This `.exe` file will not directly run on any given target system, because it will be lacking various Qt runtimes.
+If you build Chatterino OV, the result directories will contain a `ChatterinoOV.exe` file in the `$OUTPUTDIR\bin\` directory. This `.exe` file will not directly run on any given target system, because it will be lacking various Qt runtimes.
 
 To produce a standalone package, you need to generate all required files using the tool `windeployqt`. This tool can be found in the `bin` directory of your Qt installation, e.g. at `C:\Qt\6.5.3\msvc2019_64\bin\windeployqt.exe`.
 
@@ -152,15 +178,17 @@ To produce all supplement files for a standalone build, follow these steps (adju
 
 1. Navigate to your build output directory with Windows Explorer, e.g. `C:\Users\example\src\build-chatterino-Desktop_Qt_6.5.3_MSVC2019_64bit-Release`
 2. Enter the `release` directory
-3. Delete all files except the `chatterino.exe` file. You should be left with a directory only containing `chatterino.exe`.
+3. Keep `ChatterinoOV.exe` and the Velopack files `velopack_libc.dll`, `licenses\Velopack.txt`, and `moltorino-build-identity.json`.
 4. Open a command prompt and execute:
    ```cmd
-   cd C:\Users\example\src\build-chatterino-Desktop_Qt_6.5.3_MSVC2019_64bit-Release\release
-   windeployqt bin/chatterino.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir bin/
+   cd C:\Users\example\src\build-chatterino-Desktop_Qt_6.5.3_MSVC2019_64bit-Release
+   windeployqt bin\ChatterinoOV.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Chatterino2\ --force-openssl
+   copy bin\ChatterinoOV.exe Chatterino2\
+   xcopy /E /I /Y bin\licenses Chatterino2\licenses
+   copy bin\velopack_libc.dll Chatterino2\
+   copy bin\moltorino-build-identity.json Chatterino2\
    ```
-5. The `releases` directory will now be populated with all the required files to make the Chatterino build standalone.
-
-You can now create a zip archive of all the contents in `releases` and distribute the program as is, without requiring any development tools to be present on the target system. (However, the CRT must be present, as usual - see the [README](README.md)).
+5. Package that directory with `.\.CI\package-velopack.ps1`. The Setup file is the installable build. A zip of the deployed files will not receive automatic updates.
 
 #### Formatting
 
@@ -198,8 +226,10 @@ Clone the repository as described in the readme. Open a terminal in the cloned f
 Now open the project in CLion. You will be greeted with the _Open Project Wizard_. Set the _CMake Options_ to
 
 ```text
--DCMAKE_PREFIX_PATH=C:\Qt\6.5.3\msvc2019_64\lib\cmake\Qt6
+-DCMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64\lib\cmake\Qt6
 -DCMAKE_TOOLCHAIN_FILE="conan_toolchain.cmake"
+-DMOLTORINO_VELOPACK=ON
+-DMOLTORINO_WINDOWS_APP_ID=OVTV.ChatterinoOV
 ```
 
 and the _Build Directory_ to `build`.
@@ -215,9 +245,9 @@ After the CMake project is loaded, open the _Run/Debug Configurations_.
 
 Select the `CMake Applications > chatterino` configuration and add a new _Run External tool_ task to _Before launch_.
 
-- Set the _Program_ to `C:\Qt\6.5.3\msvc2019_64\bin\windeployqt.exe`
+- Set the _Program_ to `C:\Qt\6.12.1\msvc2022_64\bin\windeployqt.exe`
 - Set the _Arguments_
-  to `$CMakeCurrentProductFile$ --debug --no-compiler-runtime --no-translations --no-opengl-sw --dir bin/`
+  to `$CMakeCurrentProductFile$ --debug --no-compiler-runtime --no-translations --no-opengl-sw --force-openssl --dir bin/`
 - Set the _Working directory_ to `$ProjectFileDir$\build`
 
 <details>

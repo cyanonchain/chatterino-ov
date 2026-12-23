@@ -158,5 +158,11 @@ if [ -n "$created_appimage" ]; then
     mv "$created_appimage" "./${app_executable}-x86_64.AppImage"
 fi
 
+# Velopack packaging needs the finished AppDir after the AppImage is built.
+if [ -f appdir/usr/bin/moltorino-build-identity.json ]; then
+    rm -rf "${app_executable}.AppDir"
+    cp -a appdir "${app_executable}.AppDir"
+fi
+
 # TODO: Create appimage in a unique directory instead maybe idk?
 rm -rf appdir

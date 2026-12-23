@@ -89,7 +89,7 @@ jobs:
       - name: Install native dependencies
         run: |
           apt-get update
-          apt-get install -y nasm meson ninja-build pkg-config libwebp-dev libwebkit2gtk-4.1-dev libjson-glib-dev libsecret-1-dev
+          apt-get install -y nasm meson ninja-build pkg-config libwebp-dev libwebkit2gtk-4.1-dev libjson-glib-dev libsecret-1-dev unzip curl python3 libicu70
           pkg-config --atleast-version=2.42 webkit2gtk-4.1
           bash .CI/build-video-dependencies.sh
 
@@ -108,7 +108,7 @@ jobs:
             -DCHATTERINO_NIGHTLY_BUILD=${{ steps.build-type.outputs.NIGHTLY_BUILD }} \
             -DFORCE_JSON_GENERATION=Off \
             -DCHATTERINO_PLUGINS=${{ case(matrix.plugins, 'On', 'Off') }} \
-            -DMOLTORINO_VELOPACK=Off \
+            -DMOLTORINO_VELOPACK=On \
             -DCMAKE_PREFIX_PATH="$MOLTORINO_VIDEO_PREFIX;$Qt6_DIR/lib/cmake" \
             -DMOLTORINO_MEDIA_TOOLS_DIR="$MOLTORINO_VIDEO_PREFIX/support/media" \
             ..
@@ -125,7 +125,25 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Chatterino-x86_64-Qt-${{ matrix.qt-version }}.AppImage
-          path: build/Moltorino7-x86_64.AppImage
+          path: build/ChatterinoOV-x86_64.AppImage
+
+      - name: Package Velopack (Ubuntu)
+        if: matrix.build-appimage
+        run: |
+          curl --fail --location --retry 3 --output /tmp/dotnet-install.sh https://dot.net/v1/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --channel 8.0 --runtime dotnet --install-dir "$HOME/.dotnet"
+          export PATH="$HOME/.dotnet:$PATH"
+          bash .CI/package-velopack-unix.sh \
+            --platform linux \
+            --pack-dir build/ChatterinoOV.AppDir \
+            --output-dir build/velopack-linux
+
+      - name: Upload artifact - Velopack (Ubuntu)
+        if: matrix.build-appimage
+        uses: actions/upload-artifact@v7
+        with:
+          name: chatterino-velopack-linux-x64
+          path: build/velopack-linux
 
   build:
     name: "Build ${{ matrix.os }}, Qt ${{ matrix.qt-version }} (LTO:${{ matrix.force-lto }})"
@@ -279,7 +297,8 @@ jobs:
               -DSKIP_JSON_GENERATION=${{ env.C2_ARCH == 'arm' && 'On' || 'Off' }} `
               -DCHATTERINO_NIGHTLY_BUILD="${{ steps.build-type.outputs.NIGHTLY_BUILD }}" `
               -DCHATTERINO_SPELLCHECK=On `
-              -DMOLTORINO_VELOPACK=Off `
+              -DMOLTORINO_VELOPACK=On `
+              -DMOLTORINO_WINDOWS_APP_ID=${{ env.C2_ARCH == 'arm' && 'Moltorino.SourceBuild' || 'OVTV.ChatterinoOV' }} `
               ..
           cmake --build . --parallel 4
 
@@ -290,6 +309,8 @@ jobs:
           windeployqt bin/ChatterinoOV.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Chatterino2/ --force-openssl
           cp bin/ChatterinoOV.exe Chatterino2/
           cp -r bin/licenses Chatterino2/
+          if (Test-Path bin/velopack_libc.dll) { cp bin/velopack_libc.dll Chatterino2/ }
+          if (Test-Path bin/moltorino-build-identity.json) { cp bin/moltorino-build-identity.json Chatterino2/ }
           ..\.CI\deploy-crt.ps1 Chatterino2 -Architecture ${{ env.C2_ARCH == 'arm' && 'arm64' || 'x64' }}
           7z a bin/chatterino-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.pdb.7z bin/ChatterinoOV.pdb
 
@@ -312,6 +333,25 @@ jobs:
         with:
           name: chatterino-windows-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}-symbols.pdb.7z
           path: build/bin/chatterino-${{ env.C2_ARCH }}-Qt-${{ matrix.qt-version }}.pdb.7z
+
+      - name: Setup .NET (Windows Velopack)
+        if: matrix.os == 'windows-2022'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Package Velopack (Windows)
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          .\.CI\package-velopack.ps1 -PackDir build\Chatterino2 -OutputDir build\velopack-windows
+
+      - name: Upload artifact (Windows - Velopack)
+        if: matrix.os == 'windows-2022' && !matrix.skip-artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: chatterino-velopack-windows-x64
+          path: build/velopack-windows
 
       # MACOS
       # Build native Apple Silicon dependencies; libvpx cannot configure with dual architecture flags.
@@ -365,7 +405,7 @@ jobs:
               -DCMAKE_OSX_ARCHITECTURES=arm64 \
               -DFORCE_JSON_GENERATION=Off \
               -DCHATTERINO_NIGHTLY_BUILD=${{ steps.build-type.outputs.NIGHTLY_BUILD }} \
-              -DMOLTORINO_VELOPACK=Off \
+              -DMOLTORINO_VELOPACK=On \
               ..
           cmake --build . --parallel 4
         shell: bash
@@ -400,6 +440,29 @@ jobs:
         with:
           name: chatterino-macos-Qt-${{ matrix.qt-version }}-arm64.dmg
           path: build/chatterino-macos-Qt-${{ matrix.qt-version }}-arm64.dmg
+
+      - name: Setup .NET (macOS Velopack)
+        if: startsWith(matrix.os, 'macos')
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Package Velopack (macOS)
+        if: startsWith(matrix.os, 'macos')
+        working-directory: build
+        run: |
+          bash ../.CI/package-velopack-unix.sh \
+            --platform macos \
+            --pack-dir ChatterinoOV.app \
+            --output-dir velopack-macos
+        shell: bash
+
+      - name: Upload artifact (macOS - Velopack)
+        if: startsWith(matrix.os, 'macos')
+        uses: actions/upload-artifact@v7
+        with:
+          name: chatterino-velopack-macos-arm64
+          path: build/velopack-macos
 
   create-release:
     needs: [build-ubuntu-docker, build]

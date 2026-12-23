@@ -97,8 +97,10 @@ int main(int argc, char **argv)
 #endif
 #if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
             {"architecture", "win-x64"},
+#elif defined(Q_OS_MACOS) && defined(MOLTORINO_VELOPACK_RUNTIME_ID)
+            {"architecture", MOLTORINO_VELOPACK_RUNTIME_ID},
 #elif defined(Q_OS_MACOS)
-            {"architecture", "osx-universal"},
+            {"architecture", "osx-arm64"},
 #elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86_64)
             {"architecture", "linux-x64"},
 #else

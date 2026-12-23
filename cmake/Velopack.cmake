@@ -34,7 +34,7 @@ set(MOLTORINO_VELOPACK_ROOT "" CACHE PATH
 if(WIN32)
     if(NOT MSVC)
         message(WARNING
-            "Moltorino's Windows Velopack integration requires MSVC. "
+            "Chatterino OV's Windows Velopack integration requires MSVC. "
             "The seamless updater will be disabled for this build."
         )
         _moltorino_clear_stale_velopack_outputs()
@@ -47,7 +47,7 @@ if(WIN32)
          NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
     )
         message(WARNING
-            "Moltorino publishes only the win-x64 updater feed. Disabling "
+            "Chatterino OV publishes only the win-x64 updater feed. Disabling "
             "Velopack for '${MSVC_CXX_ARCHITECTURE_ID}' "
             "('${CMAKE_SYSTEM_PROCESSOR}')."
         )
@@ -69,17 +69,25 @@ elseif(APPLE)
     set(_moltorino_macos_architectures ${CMAKE_OSX_ARCHITECTURES})
     list(REMOVE_DUPLICATES _moltorino_macos_architectures)
     list(SORT _moltorino_macos_architectures)
-    if(NOT _moltorino_macos_architectures STREQUAL "arm64;x86_64")
+    if(NOT _moltorino_macos_architectures)
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+            set(_moltorino_macos_architectures "arm64")
+        endif()
+    endif()
+    if(_moltorino_macos_architectures STREQUAL "arm64;x86_64")
+        set(MOLTORINO_VELOPACK_RUNTIME_ID "osx-universal")
+    elseif(_moltorino_macos_architectures STREQUAL "arm64")
+        set(MOLTORINO_VELOPACK_RUNTIME_ID "osx-arm64")
+    else()
         message(WARNING
-            "Moltorino publishes one universal macOS updater feed. Disabling "
-            "Velopack because CMAKE_OSX_ARCHITECTURES is "
-            "'${CMAKE_OSX_ARCHITECTURES}', not 'x86_64;arm64'."
+            "Chatterino OV publishes arm64 and universal macOS updater feeds. "
+            "Disabling Velopack because CMAKE_OSX_ARCHITECTURES is "
+            "'${CMAKE_OSX_ARCHITECTURES}'."
         )
         _moltorino_clear_stale_velopack_outputs()
         return()
     endif()
     set(MOLTORINO_VELOPACK_PLATFORM "macos")
-    set(MOLTORINO_VELOPACK_RUNTIME_ID "osx-universal")
     set(_moltorino_velopack_runtime_name "velopack_libc_osx.dylib")
     set(_moltorino_velopack_runtime_hash
         "c16af949a9c86d57d52cf0a98ff4453dd17132fd216c05f9f5178ee561a78173")
@@ -87,7 +95,7 @@ elseif(APPLE)
 else()
     if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
         message(WARNING
-            "Moltorino publishes only the linux-x64 updater feed. Disabling "
+            "Chatterino OV publishes only the linux-x64 updater feed. Disabling "
             "Velopack for '${CMAKE_SYSTEM_PROCESSOR}'."
         )
         _moltorino_clear_stale_velopack_outputs()

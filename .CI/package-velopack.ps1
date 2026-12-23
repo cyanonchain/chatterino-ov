@@ -1,7 +1,5 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
-    [ValidatePattern('^[A-Za-z][A-Za-z0-9_.-]*$')]
     [string]$PackageId,
 
     [Parameter(Mandatory = $true)]
@@ -13,9 +11,6 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if ($PackageId -in @('MoltoBenne.Moltorino7', 'MoltoBenne.Moltorino7UpdaterTest')) {
-    throw 'Use your own package ID. Official Moltorino package identities are reserved.'
-}
 if ($env:OS -ne 'Windows_NT' -or
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
     throw 'This packager requires Windows x64.'
@@ -32,7 +27,7 @@ if ($outputPath.Equals($packPath, [StringComparison]::OrdinalIgnoreCase) -or
     throw 'The output directory must be outside the staged runtime.'
 }
 $identityPath = Join-Path $packPath 'moltorino-build-identity.json'
-foreach ($file in @('Moltorino7.exe', 'velopack_libc.dll', 'moltorino-build-identity.json', 'licenses\Velopack.txt')) {
+foreach ($file in @('ChatterinoOV.exe', 'velopack_libc.dll', 'moltorino-build-identity.json', 'licenses\Velopack.txt')) {
     if (-not (Test-Path -LiteralPath (Join-Path $packPath $file) -PathType Leaf)) {
         throw "Missing $file. Stage a Windows x64 build with MOLTORINO_VELOPACK=ON."
     }
@@ -45,9 +40,30 @@ if (-not $version -or $identity.publicVersion -cne $version -or
     $identity.velopackVersion -cne '1.2.0') {
     throw 'The staged build identity does not match this Windows x64 source build.'
 }
+$logicalChannel = [string]$identity.channel
+if ($logicalChannel -cnotin @('stable', 'internal')) {
+    throw 'The staged build identity has an unsupported update channel.'
+}
+$expectedPackageId = if ($logicalChannel -ceq 'internal') {
+    'OVTV.ChatterinoOVUpdaterTest'
+} else {
+    'OVTV.ChatterinoOV'
+}
+if (-not $PackageId) {
+    $PackageId = $expectedPackageId
+}
+if ($PackageId -cne $expectedPackageId) {
+    throw "PackageId must be $expectedPackageId for the $logicalChannel channel."
+}
+if ($PackageId -notmatch '^[A-Za-z][A-Za-z0-9_.-]*$') {
+    throw 'PackageId must be a Velopack package identity.'
+}
+if ($PackageId -in @('MoltoBenne.Moltorino7', 'MoltoBenne.Moltorino7UpdaterTest')) {
+    throw 'Use your own package ID. Official Moltorino package identities are reserved.'
+}
 if (-not $identity.PSObject.Properties['appUserModelId'] -or
     $identity.appUserModelId -cne $PackageId) {
-    throw 'Rebuild with MOLTORINO_WINDOWS_APP_ID matching PackageId before staging this fork.'
+    throw 'Rebuild with MOLTORINO_WINDOWS_APP_ID matching PackageId before staging this build.'
 }
 
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
@@ -77,10 +93,11 @@ if (-not (Test-Path -LiteralPath $vpk -PathType Leaf)) {
     throw 'The pinned archive is missing vpk.dll.'
 }
 
+$channel = "win-x64-$logicalChannel"
 & $dotnet $vpk --skip-updates --yes pack `
     --packId $PackageId --packVersion $version --packDir $packPath `
-    --mainExe Moltorino7.exe --packTitle $PackageId --packAuthors $PackageId `
-    --channel win-x64-fork --runtime win-x64 --outputDir $outputPath `
+    --mainExe ChatterinoOV.exe --packTitle 'Chatterino OV' --packAuthors 'Chatterino OV' `
+    --channel $channel --runtime win-x64 --outputDir $outputPath `
     --icon (Join-Path $repoRoot 'resources\icon.ico') --aumid $PackageId `
     --shortcuts StartMenuRoot --noPortable --delta None
 if ($LASTEXITCODE -ne 0) {

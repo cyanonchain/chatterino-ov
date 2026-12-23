@@ -37,6 +37,26 @@ if [ -d "${_media_licenses}" ]; then
     mv "${_media_licenses}" "${_app_bundle}/Contents/Resources/support/media/licenses"
 fi
 
+# Velopack files are staged next to the build tree, not always inside the bundle.
+if [ -f bin/velopack_libc_osx.dylib ] ||
+    [ -f "${_app_bundle}/Contents/Frameworks/velopack_libc_osx.dylib" ]; then
+    echo "Staging Velopack runtime into the app bundle"
+    mkdir -p "${_app_bundle}/Contents/Frameworks"
+    mkdir -p "${_app_bundle}/Contents/Resources/licenses"
+    if [ -f bin/velopack_libc_osx.dylib ]; then
+        cp bin/velopack_libc_osx.dylib \
+            "${_app_bundle}/Contents/Frameworks/velopack_libc_osx.dylib"
+    fi
+    if [ -f bin/licenses/Velopack.txt ]; then
+        cp bin/licenses/Velopack.txt \
+            "${_app_bundle}/Contents/Resources/licenses/Velopack.txt"
+    fi
+    if [ -f bin/moltorino-build-identity.json ]; then
+        cp bin/moltorino-build-identity.json \
+            "${_app_bundle}/Contents/MacOS/moltorino-build-identity.json"
+    fi
+fi
+
 if [ -n "$MACOS_CODESIGN_CERTIFICATE" ]; then
     for _helper in ffmpeg ffprobe; do
         _helper_path="${_app_bundle}/Contents/MacOS/support/media/${_helper}"
@@ -116,6 +136,11 @@ if [ -d "${_sqldrivers}" ]; then
 fi
 
 if [ -n "$MACOS_CODESIGN_CERTIFICATE" ]; then
+    if [ -f "${_app_bundle}/Contents/Frameworks/velopack_libc_osx.dylib" ]; then
+        echo "Codesigning Velopack runtime"
+        codesign -s "$MACOS_CODESIGN_CERTIFICATE" --force \
+            "${_app_bundle}/Contents/Frameworks/velopack_libc_osx.dylib"
+    fi
     # Plugin removal changes the bundle seal, so sign the app again.
     codesign -s "$MACOS_CODESIGN_CERTIFICATE" --force "${_app_bundle}"
     # Validate that the app bundle was codesigned correctly

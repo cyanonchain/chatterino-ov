@@ -453,7 +453,9 @@ void Toasts::ensureInitialized()
     auto *instance = WinToast::instance();
     const auto &appId = Version::instance().appUserModelID();
     const bool official = appId == L"MoltoBenne.Moltorino7" ||
-                          appId == L"MoltoBenne.Moltorino7UpdaterTest";
+                          appId == L"MoltoBenne.Moltorino7UpdaterTest" ||
+                          appId == L"OVTV.ChatterinoOV" ||
+                          appId == L"OVTV.ChatterinoOVUpdaterTest";
     instance->setAppName(official ? L"Chatterino OV" : appId);
     instance->setAppUserModelId(appId);
     if (isRunningFromBuildTree() || !getSettings()->createShortcutForToasts)

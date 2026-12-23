@@ -45,7 +45,7 @@ Q_LOGGING_CATEGORY(moltorinoUpdater, "chatterino.moltorino.updater")
 
 namespace {
 
-constexpr auto UPDATE_API_BASE = "https://api.moltorino.com";
+constexpr auto UPDATE_API_BASE = "https://api.ovtv.net";
 constexpr int STARTUP_CHECK_DELAY_MS = 8000;
 constexpr int POLL_INTERVAL_MS = 4 * 60 * 60 * 1000;
 constexpr int RETRY_INTERVAL_MS = 15 * 60 * 1000;
@@ -172,7 +172,11 @@ QString velopackChannelFor(const QString &logicalChannel)
 #if defined(Q_OS_WIN)
     platformChannel = QStringLiteral("win-x64");
 #elif defined(Q_OS_MACOS)
-    platformChannel = QStringLiteral("osx-universal");
+#    ifdef MOLTORINO_VELOPACK_RUNTIME_ID
+    platformChannel = QStringLiteral(MOLTORINO_VELOPACK_RUNTIME_ID);
+#    else
+    platformChannel = QStringLiteral("osx-arm64");
+#    endif
 #elif defined(Q_OS_LINUX)
     platformChannel = QStringLiteral("linux-x64");
 #endif
@@ -184,8 +188,8 @@ QString velopackChannelFor(const QString &logicalChannel)
 QString velopackPackageIdFor(const QString &logicalChannel)
 {
     return logicalChannel == "internal"
-               ? "MoltoBenne.Moltorino7UpdaterTest"
-               : "MoltoBenne.Moltorino7";
+               ? "OVTV.ChatterinoOVUpdaterTest"
+               : "OVTV.ChatterinoOV";
 }
 
 #ifdef MOLTORINO_VELOPACK_ENABLED
@@ -1313,9 +1317,14 @@ QString MoltorinoUpdater::platform() const
     return "windows-velopack-x64";
 #elif defined(Q_OS_MACOS)
 #    ifdef MOLTORINO_VELOPACK_ENABLED
-    return "macos-velopack-universal";
+#        ifdef MOLTORINO_VELOPACK_RUNTIME_ID
+    return QStringLiteral("macos-velopack-") +
+           QStringLiteral(MOLTORINO_VELOPACK_RUNTIME_ID);
+#        else
+    return "macos-velopack-osx-arm64";
+#        endif
 #    else
-    return "macos-dmg-universal-30";
+    return "macos-dmg-arm64-30";
 #    endif
 #else
 #    ifdef MOLTORINO_VELOPACK_ENABLED

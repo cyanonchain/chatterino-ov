@@ -102,7 +102,7 @@ if(BUILD_BENCHMARKS)
 endif()
 
 project(chatterino
-    VERSION 15.5.1
+    VERSION 15.5.3
     DESCRIPTION "Chatterino OV chat client"
     HOMEPAGE_URL "https://moltorino.com/"
 )

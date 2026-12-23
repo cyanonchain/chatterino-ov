@@ -26,16 +26,6 @@ while [ "$#" -gt 0 ]; do
             ;;
     esac
 done
-[[ "$package_id" =~ ^[A-Za-z][A-Za-z0-9_.-]*$ ]] || {
-    echo "--package-id must be your own package identity" >&2
-    exit 2
-}
-case "$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')" in
-    moltobenne.moltorino7|moltobenne.moltorino7updatertest)
-        echo "Official Moltorino package identities are reserved" >&2
-        exit 2
-        ;;
-esac
 [ -d "$pack_dir" ] && [ -n "$output_dir" ] || {
     echo "--pack-dir and --output-dir are required" >&2
     exit 2
@@ -62,17 +52,13 @@ case "$platform:$(uname -s)" in
             echo "Stage a native .app bundle" >&2
             exit 2
         }
-        executable="$pack_dir/Contents/MacOS/Moltorino7"
+        executable="$pack_dir/Contents/MacOS/ChatterinoOV"
         identity="$pack_dir/Contents/MacOS/moltorino-build-identity.json"
         [ -f "$pack_dir/Contents/Frameworks/velopack_libc_osx.dylib" ] &&
             [ -f "$pack_dir/Contents/Resources/licenses/Velopack.txt" ] || {
             echo "Stage the Velopack runtime and license in the app bundle" >&2
             exit 1
         }
-        lipo "$executable" -verify_arch x86_64 arm64
-        lipo "$pack_dir/Contents/Frameworks/velopack_libc_osx.dylib" -verify_arch x86_64 arm64
-        architecture="osx-universal"
-        channel="osx-universal-fork"
         ;;
     linux:Linux)
         [ "$(uname -m)" = x86_64 ] || {
@@ -83,7 +69,7 @@ case "$platform:$(uname -s)" in
             echo "Stage a native .AppDir" >&2
             exit 2
         }
-        executable="$pack_dir/usr/bin/Moltorino7"
+        executable="$pack_dir/usr/bin/ChatterinoOV"
         identity="$pack_dir/usr/bin/moltorino-build-identity.json"
         [ -f "$pack_dir/usr/share/licenses/moltorino/Velopack.txt" ] || {
             echo "Stage the Velopack license in the AppDir" >&2
@@ -93,8 +79,6 @@ case "$platform:$(uname -s)" in
             echo "Build with the pinned static Linux Velopack runtime" >&2
             exit 1
         }
-        architecture="linux-x64"
-        channel="linux-x64-fork"
         ;;
     *)
         echo "Package on macOS or Linux with the matching --platform" >&2
@@ -105,23 +89,71 @@ esac
     echo "Stage a MOLTORINO_VELOPACK=ON build before packaging" >&2
     exit 1
 }
-python3 - "$identity" "$version" "$platform" "$architecture" <<'PY'
+
+identity_fields="$(python3 - "$identity" "$version" "$platform" <<'PY'
 import json
 import sys
 
 with open(sys.argv[1], encoding='utf-8') as file:
     identity = json.load(file)
 
+platform = sys.argv[3]
+channel = identity.get('channel')
+architecture = identity.get('architecture')
+if channel not in ('stable', 'internal'):
+    raise SystemExit('Staged build identity mismatch: channel')
+if platform == 'macos' and architecture not in ('osx-arm64', 'osx-universal'):
+    raise SystemExit('Staged build identity mismatch: architecture')
+if platform == 'linux' and architecture != 'linux-x64':
+    raise SystemExit('Staged build identity mismatch: architecture')
+
 expected = {
     'publicVersion': sys.argv[2],
-    'platform': sys.argv[3],
-    'architecture': sys.argv[4],
+    'platform': platform,
     'velopackVersion': '1.2.0',
 }
 for field, value in expected.items():
     if identity.get(field) != value:
         raise SystemExit(f'Staged build identity mismatch: {field}')
+print(channel)
+print(architecture)
 PY
+)"
+logical_channel="$(printf '%s\n' "$identity_fields" | sed -n '1p')"
+architecture="$(printf '%s\n' "$identity_fields" | sed -n '2p')"
+expected_package_id="OVTV.ChatterinoOV"
+if [ "$logical_channel" = internal ]; then
+    expected_package_id="OVTV.ChatterinoOVUpdaterTest"
+fi
+if [ -z "$package_id" ]; then
+    package_id="$expected_package_id"
+fi
+[[ "$package_id" =~ ^[A-Za-z][A-Za-z0-9_.-]*$ ]] || {
+    echo "--package-id must be your own package identity" >&2
+    exit 2
+}
+if [ "$package_id" != "$expected_package_id" ]; then
+    echo "Package ID must be $expected_package_id for the $logical_channel channel" >&2
+    exit 2
+fi
+case "$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')" in
+    moltobenne.moltorino7|moltobenne.moltorino7updatertest)
+        echo "Official Moltorino package identities are reserved" >&2
+        exit 2
+        ;;
+esac
+
+if [ "$platform" = macos ]; then
+    if [ "$architecture" = osx-universal ]; then
+        lipo "$executable" -verify_arch x86_64 arm64
+        lipo "$pack_dir/Contents/Frameworks/velopack_libc_osx.dylib" -verify_arch x86_64 arm64
+    else
+        lipo "$executable" -verify_arch arm64
+        lipo "$pack_dir/Contents/Frameworks/velopack_libc_osx.dylib" -verify_arch arm64
+    fi
+fi
+channel="${architecture}-${logical_channel}"
+
 dotnet --list-runtimes | grep -Eq '^Microsoft\.NETCore\.App 8\.' || {
     echo "Velopack 1.2.0 requires the .NET 8 runtime" >&2
     exit 1
@@ -153,8 +185,8 @@ vpk="$tool_dir/package/tools/net8.0/any/vpk.dll"
     exit 1
 }
 args=("$vpk" --skip-updates --yes pack --packId "$package_id"
-    --packVersion "$version" --packDir "$pack_dir" --mainExe Moltorino7
-    --packTitle "$package_id" --packAuthors "$package_id" --channel "$channel"
+    --packVersion "$version" --packDir "$pack_dir" --mainExe ChatterinoOV
+    --packTitle "Chatterino OV" --packAuthors "Chatterino OV" --channel "$channel"
     --outputDir "$output_dir" --delta None)
 if [ "$platform" = macos ]; then
     VPK_RUNTIME=osx11 dotnet "${args[@]}" --noPortable --signAppIdentity -

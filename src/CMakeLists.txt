@@ -1342,7 +1342,9 @@ endif()
 
 if(TARGET Velopack::Velopack)
     target_link_libraries(${LIBRARY_PROJECT} PUBLIC Velopack::Velopack)
-    target_compile_definitions(${LIBRARY_PROJECT} PUBLIC MOLTORINO_VELOPACK_ENABLED=1)
+    target_compile_definitions(${LIBRARY_PROJECT} PUBLIC
+        MOLTORINO_VELOPACK_ENABLED=1
+        "MOLTORINO_VELOPACK_RUNTIME_ID=\"${MOLTORINO_VELOPACK_RUNTIME_ID}\"")
     add_dependencies(${LIBRARY_PROJECT} moltorino-velopack-runtime)
 endif()
 
@@ -1517,6 +1519,26 @@ if (BUILD_APP)
     endforeach()
     if(NOT EXISTS "${MOLTORINO_MEDIA_TOOLS_DIR}/licenses")
         message(FATAL_ERROR "The background converter license directory is missing.")
+    endif()
+    if(TARGET Velopack::Velopack)
+        add_dependencies(${EXECUTABLE_PROJECT} moltorino-velopack-runtime)
+        if(APPLE)
+            add_custom_command(TARGET ${EXECUTABLE_PROJECT} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                    "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/Frameworks"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${MOLTORINO_VELOPACK_RUNTIME_OUTPUT}"
+                    "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/Frameworks/velopack_libc_osx.dylib"
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                    "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/Resources/licenses"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${MOLTORINO_VELOPACK_LICENSE_FILE}"
+                    "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/Resources/licenses/Velopack.txt"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_BINARY_DIR}/bin/moltorino-build-identity.json"
+                    "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/MacOS/moltorino-build-identity.json"
+                VERBATIM)
+        endif()
     endif()
     if(APPLE)
         # License texts are resources. codesign rejects non-code files under Contents/MacOS.
@@ -1754,9 +1776,9 @@ if(WIN32)
     elseif(NOT TARGET Velopack::Velopack)
         set(_moltorino_windows_app_id "Moltorino.SourceBuild")
     elseif(MOLTORINO_UPDATE_CHANNEL STREQUAL "internal")
-        set(_moltorino_windows_app_id "MoltoBenne.Moltorino7UpdaterTest")
+        set(_moltorino_windows_app_id "OVTV.ChatterinoOVUpdaterTest")
     else()
-        set(_moltorino_windows_app_id "MoltoBenne.Moltorino7")
+        set(_moltorino_windows_app_id "OVTV.ChatterinoOV")
     endif()
     target_compile_definitions(${VERSION_PROJECT} PRIVATE
         MOLTORINO_WINDOWS_APP_ID="${_moltorino_windows_app_id}")

@@ -52,8 +52,14 @@ if [ -f bin/velopack_libc_osx.dylib ] ||
             "${_app_bundle}/Contents/Resources/licenses/Velopack.txt"
     fi
     if [ -f bin/moltorino-build-identity.json ]; then
+        mkdir -p "${_app_bundle}/Contents/Resources"
         cp bin/moltorino-build-identity.json \
-            "${_app_bundle}/Contents/MacOS/moltorino-build-identity.json"
+            "${_app_bundle}/Contents/Resources/moltorino-build-identity.json"
+    fi
+    # codesign treats Contents/MacOS as code. The identity file is not a binary.
+    rm -f "${_app_bundle}/Contents/MacOS/moltorino-build-identity.json"
+    if [ -f "${_app_bundle}/Contents/Frameworks/velopack_libc_osx.dylib" ]; then
+        bash "$(cd "$(dirname "$0")" && pwd)/fix-velopack-macos.sh" "${_app_bundle}"
     fi
 fi
 

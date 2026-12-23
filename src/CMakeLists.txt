@@ -1534,9 +1534,15 @@ if (BUILD_APP)
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     "${MOLTORINO_VELOPACK_LICENSE_FILE}"
                     "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/Resources/licenses/Velopack.txt"
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                    "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/Resources"
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     "${CMAKE_BINARY_DIR}/bin/moltorino-build-identity.json"
+                    "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/Resources/moltorino-build-identity.json"
+                COMMAND ${CMAKE_COMMAND} -E rm -f
                     "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>/Contents/MacOS/moltorino-build-identity.json"
+                COMMAND bash "${CMAKE_SOURCE_DIR}/.CI/fix-velopack-macos.sh"
+                    "$<TARGET_BUNDLE_DIR:${EXECUTABLE_PROJECT}>"
                 VERBATIM)
         endif()
     endif()
@@ -1724,7 +1730,7 @@ if (BUILD_APP)
         elseif(APPLE)
             set(_velopack_runtime_destination bin/ChatterinoOV.app/Contents/Frameworks)
             set(_velopack_license_destination bin/ChatterinoOV.app/Contents/Resources/licenses)
-            set(_velopack_identity_destination bin/ChatterinoOV.app/Contents/MacOS)
+            set(_velopack_identity_destination bin/ChatterinoOV.app/Contents/Resources)
         else()
             set(_velopack_runtime_destination lib)
             set(_velopack_license_destination share/licenses/moltorino)
@@ -1880,7 +1886,10 @@ if (MSVC)
 endif ()
 
 if (APPLE AND BUILD_APP)
-    set_target_properties(${EXECUTABLE_PROJECT} PROPERTIES MACOSX_BUNDLE TRUE)
+    set_target_properties(${EXECUTABLE_PROJECT} PROPERTIES
+        MACOSX_BUNDLE TRUE
+        BUILD_RPATH "@executable_path/../Frameworks"
+        INSTALL_RPATH "@executable_path/../Frameworks")
     set_target_properties(${EXECUTABLE_PROJECT}
         PROPERTIES
         MACOSX_BUNDLE_BUNDLE_NAME "Chatterino OV"

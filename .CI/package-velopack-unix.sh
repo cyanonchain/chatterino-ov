@@ -53,7 +53,10 @@ case "$platform:$(uname -s)" in
             exit 2
         }
         executable="$pack_dir/Contents/MacOS/ChatterinoOV"
-        identity="$pack_dir/Contents/MacOS/moltorino-build-identity.json"
+        identity="$pack_dir/Contents/Resources/moltorino-build-identity.json"
+        if [ ! -f "$identity" ]; then
+            identity="$pack_dir/Contents/MacOS/moltorino-build-identity.json"
+        fi
         [ -f "$pack_dir/Contents/Frameworks/velopack_libc_osx.dylib" ] &&
             [ -f "$pack_dir/Contents/Resources/licenses/Velopack.txt" ] || {
             echo "Stage the Velopack runtime and license in the app bundle" >&2

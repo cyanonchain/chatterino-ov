@@ -1,62 +1,107 @@
-# Building on macOS
+# Building Chatterino OV on Apple Silicon
 
-Chatterino OV is built in CI as an Apple Silicon macOS 13+ app.
-Local updater builds use the same arm64 target and Velopack.
+These instructions use a native arm64 shell, Homebrew Qt 6, Conan 2 and Ninja. The CMake deployment target is macOS 13.0.
 
-## Installing dependencies
+## Update an existing Mac build
 
-1. Install Xcode and Xcode Command Line Utilities
-1. Start Xcode, go into Settings -> Locations, and activate your Command Line Tools
-1. Install [Homebrew](https://brew.sh/#install)  
-   We use this for dependency management on macOS
-1. Install the build tools:  
-   `brew install cmake ninja conan nasm pkg-config rapidjson qt@6 p7zip`
-1. Install the .NET 8 runtime used by Velopack packaging:  
-   [Download the macOS Arm64 runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
-   `dotnet --list-runtimes` must include a `Microsoft.NETCore.App 8.` line.
+Start in the repository root on the `chatterino7` branch. If your terminal is already in `chatterino-ov/build`, run `cd ..` first.
 
-## Building
+```sh
+git pull --ff-only
+git submodule update --init --recursive
+cd build
+cmake -S .. -B .
+cmake --build . --parallel
+```
 
-### Building from terminal
+This reuses the existing CMake cache and regenerates `bin/ChatterinoOV.app` if an earlier deployment moved it. If `conanfile.py` changed, rerun the [Conan install command](#install-native-dependencies) from `build` before configuring CMake.
 
-1. Open a terminal
-1. Go to the project directory where you cloned Chatterino OV and its submodules
-1. Run `git submodule update --init --recursive` in the repository root.
-1. Create a Conan profile if you do not already have one:  
-   `conan profile detect`
-1. Create a build directory and go into it:  
-   `mkdir build && cd build`
-1. Install the native dependencies, including the bundled media tools:  
-   `conan install .. -s:a compiler.cppstd=20 -s:a build_type=Release -c tools.cmake.cmaketoolchain:generator=Ninja -s:h arch=armv8 -b missing --output-folder=. -o with_openssl3=True -o "ffmpeg/*:with_libdav1d=False" -o "ffmpeg/*:enable_decoders=h264,hevc,vp8,vp9,mpeg4,mjpeg,png,gif,webp"`
-1. Run CMake with Velopack enabled. To enable Lua plugins in your build add `-DCHATTERINO_PLUGINS=ON` to this command.  
-   `cmake -G Ninja -DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)" -DUSE_PRECOMPILED_HEADERS=OFF -DCHATTERINO_NO_AVIF_PLUGIN=On -DFORCE_JSON_GENERATION=Off -DMOLTORINO_VELOPACK=ON ..`  
-   The configure output must include `Velopack 1.2.0: enabled`.
-1. Build:  
-   `cmake --build . --parallel`
+For the error `Velopack 1.2.0 requires the .NET 8 runtime`, follow [Install .NET 8](#install-net-8) once. Otherwise skip to [Deploy and package](#deploy-and-package).
 
-The app bundle is `bin/ChatterinoOV.app`. A Velopack build also writes `bin/velopack_libc_osx.dylib`, `bin/licenses/Velopack.txt`, and `bin/moltorino-build-identity.json`.
+## First build
 
-### Packaging the updater
+Install Xcode, select its Command Line Tools in Xcode Settings under Locations, and install [Homebrew](https://brew.sh/). Run these commands from the repository root.
 
-Stay in the `build` directory.
+```sh
+brew install cmake ninja conan nasm pkg-config rapidjson qt@6 p7zip
+git submodule update --init --recursive
+conan profile detect --exist-ok
+mkdir -p build
+cd build
+```
 
-1. Remove any previously deployed bundle so deploy uses the new build:  
-   `rm -rf ChatterinoOV.app`
-1. Deploy Qt and the Velopack runtime into the app:  
-   `export Qt6_DIR="$(brew --prefix qt@6)"`
+### Install native dependencies
 
-   `export MACOS_CODESIGN_CERTIFICATE="-"`  
-   `../.CI/MacDeploy.sh`  
-   This step must print `Staging Velopack runtime into the app bundle`.
-1. Create the Velopack installer:  
-   `bash ../.CI/package-velopack-unix.sh --platform macos --pack-dir ChatterinoOV.app --output-dir velopack-macos`
+Run in `build` to generate the CMake toolchain and stage the media tools and licenses.
 
-This command uses ad hoc signing for local tests. Public distribution needs Developer ID signing and notarization.
+```sh
+conan install .. \
+  -s:a compiler.cppstd=20 \
+  -s:a build_type=Release \
+  -c tools.cmake.cmaketoolchain:generator=Ninja \
+  -s:h arch=armv8 \
+  -b missing \
+  --output-folder=. \
+  -o with_openssl3=True \
+  -o "ffmpeg/*:with_libdav1d=False" \
+  -o "ffmpeg/*:enable_decoders=h264,hevc,vp8,vp9,mpeg4,mjpeg,png,gif,webp"
+```
 
-The installer is `velopack-macos/OVTV.ChatterinoOV-osx-arm64-stable-Setup.pkg`.
-Install Chatterino OV from that package. A copied `.app` or a DMG will not receive automatic updates.
-Keep `velopack-macos/releases.osx-arm64-stable.json` and the matching `*-full.nupkg` for the update upload.
+### Configure and compile
 
-### Other building methods
+```sh
+cmake \
+  -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)" \
+  -DUSE_PRECOMPILED_HEADERS=OFF \
+  -DCHATTERINO_NO_AVIF_PLUGIN=On \
+  -DFORCE_JSON_GENERATION=Off \
+  -DMOLTORINO_VELOPACK=ON ..
+cmake --build . --parallel
+```
 
-You can achieve similar results by using an IDE like Qt Creator, although this is undocumented but if you know the IDE you should have no problems applying the terminal instructions to your IDE. The IDE build still needs `-DMOLTORINO_VELOPACK=ON` and `-DCMAKE_OSX_ARCHITECTURES=arm64`.
+Check for `Velopack 1.2.0: enabled` during configuration. The build should produce `bin/ChatterinoOV.app`, `bin/velopack_libc_osx.dylib`, `bin/licenses/Velopack.txt` and `bin/moltorino-build-identity.json`.
+
+## Install .NET 8
+
+Velopack packaging requires `Microsoft.NETCore.App 8.x`. Skip installation if `dotnet --list-runtimes` already lists it. For a local Arm64 runtime, run these commands in `build`.
+
+```sh
+curl -fsSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh &&
+  bash dotnet-install.sh --channel 8.0 --runtime dotnet --architecture arm64 --install-dir "$HOME/.dotnet"
+"$HOME/.dotnet/dotnet" --list-runtimes
+```
+
+Look for a line beginning with `Microsoft.NETCore.App 8.`. The packaging script checks `$HOME/.dotnet` automatically. For a custom installation, set `DOTNET_ROOT` to the directory containing the `dotnet` executable.
+
+## Deploy and package
+
+Stay in `build`. Save the previous staged app before deploying a fresh copy from `bin`.
+
+```sh
+if [ -d ChatterinoOV.app ]; then
+    mv ChatterinoOV.app "ChatterinoOV.app.backup-$(date +%s)"
+fi
+export Qt6_DIR="$(brew --prefix qt@6)"
+export MACOS_CODESIGN_CERTIFICATE="-"
+bash ../.CI/MacDeploy.sh
+```
+
+Check for `Staging Velopack runtime into the app bundle`. The deployment script skips optional PDF and virtual keyboard plugins. If you see `Cannot resolve rpath` or another Qt error, stop before packaging. A signature alone does not verify that Qt found every dependency.
+
+After successful deployment, create the installer in a fresh output directory. Keep previous packages separate so the feed only contains the current build.
+
+```sh
+if [ -d velopack-macos ]; then
+    mv velopack-macos "velopack-macos.backup-$(date +%s)"
+fi
+bash ../.CI/package-velopack-unix.sh --platform macos --pack-dir ChatterinoOV.app --output-dir velopack-macos
+```
+
+Install the `*-Setup.pkg` from `velopack-macos/` to test automatic updates. Keep `releases.osx-arm64-stable.json` and its matching `*-full.nupkg` together for the OVTV API uploader. Use a higher package version when testing an upgrade.
+
+These commands use ad hoc signing for local testing. Public distribution needs Developer ID signing and notarization.

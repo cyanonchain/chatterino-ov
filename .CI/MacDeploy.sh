@@ -6,12 +6,15 @@ set -eo pipefail
 
 _app_bundle="${APP_BUNDLE_PATH:-ChatterinoOV.app}"
 
-if [ -d "bin/${_app_bundle}" ] && [ ! -d "${_app_bundle}" ]; then
-    >&2 echo "Moving bin/${_app_bundle} down one directory"
-    mv "bin/${_app_bundle}" "${_app_bundle}"
-elif [ -d bin/ChatterinoOV.app ] && [ ! -d "${_app_bundle}" ]; then
-    >&2 echo "Moving bin/ChatterinoOV.app to ${_app_bundle}"
-    mv bin/ChatterinoOV.app "${_app_bundle}"
+# Keep the CMake output intact for incremental builds and packaging retries.
+if [ -d "bin/${_app_bundle}" ] || [ -d bin/ChatterinoOV.app ]; then
+    if [ -e "$_app_bundle" ]; then
+        echo "Move the previous staged $_app_bundle aside before deploying again." >&2
+        exit 1
+    fi
+    _source="bin/${_app_bundle}"
+    [ -d "$_source" ] || _source=bin/ChatterinoOV.app
+    ditto "$_source" "$_app_bundle"
 elif [ -d bin/chatterino.app ] && [ ! -d "${_app_bundle}" ]; then
     >&2 echo "Moving legacy bin/chatterino.app to ${_app_bundle}"
     mv bin/chatterino.app "${_app_bundle}"
@@ -132,7 +135,41 @@ else
     echo "No kimageformats archive provided; relying on Qt imageformats."
 fi
 
-macdeployqt "${_app_bundle}" "${_macdeployqt_args[@]}" -verbose=1
+# Homebrew splits Qt modules across prefixes. Avoid loading unrelated plugins
+# whose PDF and virtual-keyboard dependencies are absent from the app's rpaths.
+_help="$(macdeployqt -help 2>&1 || true)"
+if [[ "$_help" == *"-exclude-plugins="* ]]; then
+    _macdeployqt_args+=("-exclude-plugins=qpdf,qtvirtualkeyboard,qtvirtualkeyboardplugin,qvirtualkeyboard")
+elif [[ "$_QT_DIR" == */opt/qt* || "$_QT_DIR" == */Cellar/qt* ]]; then
+    # Older macdeployqt lacks plugin filters. Pass each bundled plugin as an
+    # additional binary so its own linked libraries get deployed too.
+    _plugins="$(qtpaths --query QT_INSTALL_PLUGINS)"
+    _dest="$_app_bundle/Contents/PlugIns"
+    _macdeployqt_args+=(-no-plugins)
+    for _file in "$_plugins"/platforms/libqcocoa.dylib "$_plugins"/sqldrivers/libqsqlite.dylib \
+        "$_plugins"/{imageformats,iconengines,styles,tls,networkinformation}/lib*.dylib; do
+        [ -f "$_file" ] || continue
+        case "$_file" in */libqpdf.dylib|*_debug.dylib) continue ;; esac
+        _relative="${_file#"$_plugins"/}"
+        mkdir -p "$_dest/${_relative%/*}"
+        cp -L "$_file" "$_dest/$_relative"
+        _macdeployqt_args+=("-executable=$_dest/$_relative")
+    done
+    for _required in platforms/libqcocoa.dylib sqldrivers/libqsqlite.dylib; do
+        [ -f "$_dest/$_required" ] || { echo "Missing Qt plugin: $_required" >&2; exit 1; }
+    done
+    mkdir -p "$_app_bundle/Contents/Resources"
+    printf '[Paths]\nPlugins = PlugIns\n' > "$_app_bundle/Contents/Resources/qt.conf"
+fi
+
+# Some macdeployqt versions log dependency errors and still exit successfully.
+_log="$(mktemp)"
+trap 'rm -f "$_log"' EXIT
+macdeployqt "$_app_bundle" "${_macdeployqt_args[@]}" -verbose=1 2>&1 | tee "$_log"
+if grep -Eq '^[[:space:]]*ERROR:' "$_log"; then
+    echo "Qt deployment failed. Do not package this bundle." >&2
+    exit 1
+fi
 
 # Chatterino only opens SQLite. The other SQL plugins depend on client
 # libraries that are not part of this app, and macdeployqt copies them anyway.

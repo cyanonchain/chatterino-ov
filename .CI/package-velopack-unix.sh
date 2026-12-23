@@ -157,10 +157,21 @@ if [ "$platform" = macos ]; then
 fi
 channel="${architecture}-${logical_channel}"
 
-dotnet --list-runtimes | grep -Eq '^Microsoft\.NETCore\.App 8\.' || {
-    echo "Velopack 1.2.0 requires the .NET 8 runtime" >&2
+# Resolve one host and use it for both the version check and the CLI.
+dotnet_host=""
+for candidate in "${DOTNET_ROOT:+$DOTNET_ROOT/dotnet}" "$(command -v dotnet || true)" \
+    "$HOME/.dotnet/dotnet" /usr/local/share/dotnet/dotnet /opt/homebrew/opt/dotnet@8/bin/dotnet; do
+    [ -x "$candidate" ] || continue
+    runtimes="$("$candidate" --list-runtimes 2>/dev/null)" || continue
+    if grep -Eq '^Microsoft\.NETCore\.App 8\.' <<< "$runtimes"; then
+        dotnet_host="$candidate"
+        break
+    fi
+done
+if [ -z "$dotnet_host" ]; then
+    echo "Velopack 1.2.0 needs Microsoft.NETCore.App 8.x. Install the .NET 8 runtime for $(uname -m) and set DOTNET_ROOT to its directory." >&2
     exit 1
-}
+fi
 tool_dir="$repo_root/releases/_tools/vpk/1.2.0"
 archive="$tool_dir/vpk.1.2.0.zip"
 mkdir -p "$tool_dir"
@@ -192,8 +203,8 @@ args=("$vpk" --skip-updates --yes pack --packId "$package_id"
     --packTitle "Chatterino OV" --packAuthors "Chatterino OV" --channel "$channel"
     --outputDir "$output_dir" --delta None)
 if [ "$platform" = macos ]; then
-    VPK_RUNTIME=osx11 dotnet "${args[@]}" --noPortable --signAppIdentity -
+    VPK_RUNTIME=osx11 "$dotnet_host" "${args[@]}" --noPortable --signAppIdentity -
 else
-    dotnet "${args[@]}" --runtime linux-x64
+    "$dotnet_host" "${args[@]}" --runtime linux-x64
 fi
 echo "Packages created in $output_dir."

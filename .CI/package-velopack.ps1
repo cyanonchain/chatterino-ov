@@ -21,16 +21,21 @@ if (-not (Test-Path -LiteralPath $PackDir -PathType Container)) {
     throw 'PackDir must be a staged runtime directory.'
 }
 $packPath = (Resolve-Path -LiteralPath $PackDir).Path
-$outputPath = [IO.Path]::GetFullPath($OutputDir)
+$outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
 if ($outputPath.Equals($packPath, [StringComparison]::OrdinalIgnoreCase) -or
     $outputPath.StartsWith($packPath.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'The output directory must be outside the staged runtime.'
 }
 $identityPath = Join-Path $packPath 'moltorino-build-identity.json'
-foreach ($file in @('ChatterinoOV.exe', 'velopack_libc.dll', 'moltorino-build-identity.json', 'licenses\Velopack.txt')) {
+foreach ($file in @('ChatterinoOV.exe', 'velopack_libc.dll', 'moltorino-build-identity.json', 'licenses\Velopack.txt',
+        'Qt6Core.dll', 'platforms\qwindows.dll', 'sqldrivers\qsqlite.dll',
+        'support\media\ffmpeg.exe', 'support\media\ffprobe.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $packPath $file) -PathType Leaf)) {
         throw "Missing $file. Stage a Windows x64 build with MOLTORINO_VELOPACK=ON."
     }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $packPath 'support\media\licenses') -PathType Container)) {
+    throw 'Missing converter licenses.'
 }
 $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
 $cmake = Get-Content -LiteralPath (Join-Path $repoRoot 'CMakeLists.txt') -Raw
@@ -102,5 +107,20 @@ $channel = "win-x64-$logicalChannel"
     --shortcuts StartMenuRoot --noPortable --delta None
 if ($LASTEXITCODE -ne 0) {
     throw "Velopack packaging failed with exit code $LASTEXITCODE."
+}
+$setup = Join-Path $outputPath "$PackageId-$channel-Setup.exe"
+$feed = Get-Content -LiteralPath (Join-Path $outputPath "releases.$channel.json") -Raw | ConvertFrom-Json
+$assets = @($feed.Assets | Where-Object {
+    $_.PackageId -ceq $PackageId -and $_.Version -ceq $version -and $_.Type -ceq 'Full'
+})
+if ($assets.Count -ne 1 -or (Get-Item -LiteralPath $setup).Length -eq 0) {
+    throw 'Missing installer or ambiguous release feed.'
+}
+$asset = $assets[0]
+$expectedName = "$PackageId-$version-$channel-full.nupkg"
+$package = Join-Path $outputPath $expectedName
+if ($asset.FileName -cne $expectedName -or (Get-Item -LiteralPath $package).Length -ne $asset.Size -or
+    (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $asset.SHA256) {
+    throw 'Full package does not match the generated Velopack feed.'
 }
 Write-Output "Packages created in $outputPath."

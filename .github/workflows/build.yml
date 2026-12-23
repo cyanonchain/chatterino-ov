@@ -309,6 +309,7 @@ jobs:
           windeployqt bin/ChatterinoOV.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Chatterino2/ --force-openssl
           cp bin/ChatterinoOV.exe Chatterino2/
           cp -r bin/licenses Chatterino2/
+          Get-ChildItem bin/support -Exclude media | Copy-Item -Destination Chatterino2/support -Recurse -Force
           if (Test-Path bin/velopack_libc.dll) { cp bin/velopack_libc.dll Chatterino2/ }
           if (Test-Path bin/moltorino-build-identity.json) { cp bin/moltorino-build-identity.json Chatterino2/ }
           ..\.CI\deploy-crt.ps1 Chatterino2 -Architecture ${{ env.C2_ARCH == 'arm' && 'arm64' || 'x64' }}

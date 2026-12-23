@@ -1341,6 +1341,10 @@ if(APPLE)
 endif()
 
 if(TARGET Velopack::Velopack)
+    # Velopack 1.2.0's C++ header sizes string buffers from a length that omits
+    # the trailing NUL. Prefer the local header, which reads those strings safely.
+    target_include_directories(${LIBRARY_PROJECT} BEFORE PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/third-party/velopack)
     target_link_libraries(${LIBRARY_PROJECT} PUBLIC Velopack::Velopack)
     target_compile_definitions(${LIBRARY_PROJECT} PUBLIC
         MOLTORINO_VELOPACK_ENABLED=1

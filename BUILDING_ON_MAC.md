@@ -10,9 +10,9 @@ Local updater builds use the same arm64 target and Velopack.
 1. Install [Homebrew](https://brew.sh/#install)  
    We use this for dependency management on macOS
 1. Install the build tools:  
-   `brew install cmake ninja conan nasm pkg-config rapidjson qt@6 p7zip create-dmg`
+   `brew install cmake ninja conan nasm pkg-config rapidjson qt@6 p7zip`
 1. Install the .NET 8 runtime used by Velopack packaging:  
-   `brew install --cask dotnet-sdk`  
+   [Download the macOS Arm64 runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
    `dotnet --list-runtimes` must include a `Microsoft.NETCore.App 8.` line.
 
 ## Building
@@ -21,8 +21,9 @@ Local updater builds use the same arm64 target and Velopack.
 
 1. Open a terminal
 1. Go to the project directory where you cloned Chatterino OV and its submodules
+1. Run `git submodule update --init --recursive` in the repository root.
 1. Create a Conan profile if you do not already have one:  
-   `conan profile detect -f`
+   `conan profile detect`
 1. Create a build directory and go into it:  
    `mkdir build && cd build`
 1. Install the native dependencies, including the bundled media tools:  
@@ -42,12 +43,15 @@ Stay in the `build` directory.
 1. Remove any previously deployed bundle so deploy uses the new build:  
    `rm -rf ChatterinoOV.app`
 1. Deploy Qt and the Velopack runtime into the app:  
-   `export Qt6_DIR="$(brew --prefix qt@6)/lib/cmake/Qt6"`  
+   `export Qt6_DIR="$(brew --prefix qt@6)"`
+
    `export MACOS_CODESIGN_CERTIFICATE="-"`  
    `../.CI/MacDeploy.sh`  
    This step must print `Staging Velopack runtime into the app bundle`.
 1. Create the Velopack installer:  
    `bash ../.CI/package-velopack-unix.sh --platform macos --pack-dir ChatterinoOV.app --output-dir velopack-macos`
+
+This command uses ad hoc signing for local tests. Public distribution needs Developer ID signing and notarization.
 
 The installer is `velopack-macos/OVTV.ChatterinoOV-osx-arm64-stable-Setup.pkg`.
 Install Chatterino OV from that package. A copied `.app` or a DMG will not receive automatic updates.

@@ -47,15 +47,20 @@ jobs:
           arch: x86_64
           mem: ${{ steps.mem.outputs.mem_mb }}
           prepare: |
-            pkg install -y boost-libs git libnotify qt6-base qt6-svg qt6-5compat qt6-imageformats qtkeychain-qt6 cmake pkgconf
+            pkg install -y boost-libs git libnotify qt6-base qt6-svg qt6-5compat qt6-imageformats qtkeychain-qt6 cmake pkgconf bash ninja webp libsecret curl perl5 gmake nasm meson python3
           run: |
             git config --global --add safe.directory "$GITHUB_WORKSPACE"
             git submodule init
             git submodule update
-            mkdir build
+            export MOLTORINO_VIDEO_WORKSPACE="$PWD/build/video"
+            export MOLTORINO_VIDEO_PREFIX="$MOLTORINO_VIDEO_WORKSPACE/install"
+            bash .CI/build-video-dependencies.sh
             cd build
             c++ --version
             cmake \
+                -DCMAKE_PREFIX_PATH="$MOLTORINO_VIDEO_PREFIX" \
+                -DMOLTORINO_MEDIA_TOOLS_DIR="$MOLTORINO_VIDEO_PREFIX/support/media" \
+                -DMOLTORINO_TIKTOK_ACCOUNTS=OFF \
                 -DCMAKE_C_COMPILER="cc" \
                 -DCMAKE_CXX_COMPILER="c++" \
                 -DCMAKE_C_FLAGS="-O2 -pipe  -fstack-protector-strong -fno-strict-aliasing "  \

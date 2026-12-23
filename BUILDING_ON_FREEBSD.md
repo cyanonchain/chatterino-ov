@@ -1,25 +1,23 @@
-# FreeBSD
+# Chatterino OV on FreeBSD
 
-For all dependencies below we use Qt 6. Our minimum supported version is Qt 6.6.0.
+Experimental native build without Velopack. Install dependencies as root, then build as a regular user. The commands disable TikTok login to avoid the Linux WebKit helper.
 
-## FreeBSD 14.0-RELEASE
+```sh
+pkg install bash git cmake ninja pkgconf boost-libs libnotify qt6-base qt6-svg qt6-5compat qt6-imageformats qtkeychain-qt6 webp libsecret curl perl5 gmake nasm meson python3
+```
 
-Note: This is known to work on FreeBSD 14.0-RELEASE amd64. Chances are
-high that this also works on older FreeBSD releases, architectures and
-FreeBSD 15.0-SNAP.
+Run from the fork root in Bash with CMake 3.24 or newer. Initialize the submodules and prepare the pinned video libraries, FFmpeg tools and licenses once per dependency change. Reuse the build tree for source edits.
 
-1. Install build dependencies from package sources (or build from the
-   ports tree): `# pkg install boost-libs git libnotify qt6-base qt6-svg qt6-imageformats qtkeychain-qt6 cmake`
-1. In the project directory, create a build directory and enter it
-   ```sh
-   mkdir build
-   cd build
-   ```
-1. Generate build files. To enable Lua plugins in your build add `-DCHATTERINO_PLUGINS=ON` to this command. Generating JSON implementation of EventSub blobs is slow (something to do with Python), if you're impatient you can enable the `-DSKIP_JSON_GENERATION=On` option.
-   ```sh
-   cmake ..
-   ```
-1. Build the project
-   ```sh
-   make
-   ```
+```sh
+git submodule update --init --recursive
+export MOLTORINO_VIDEO_WORKSPACE="$PWD/build/video"
+export MOLTORINO_VIDEO_PREFIX="$MOLTORINO_VIDEO_WORKSPACE/install"
+bash .CI/build-video-dependencies.sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$MOLTORINO_VIDEO_PREFIX" \
+  -DMOLTORINO_MEDIA_TOOLS_DIR="$MOLTORINO_VIDEO_PREFIX/support/media" \
+  -DSKIP_JSON_GENERATION=ON -DUSE_SYSTEM_QTKEYCHAIN=ON -DMOLTORINO_TIKTOK_ACCOUNTS=OFF -DMOLTORINO_VELOPACK=OFF
+cmake --build build --parallel
+```
+
+Run `build/bin/ChatterinoOV`. For incremental builds repeat just the last command. Limit parallelism with `--parallel 4` if memory is tight.

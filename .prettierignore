@@ -34,3 +34,7 @@ compile_commands.json
 
 # include files
 *.inc
+
+# Vendored preview-player scripts. Keep the minified library and the upstream userscript unchanged.
+resources/preview-player/mpegts.min.js
+resources/preview-player/video-swap-new.user.js

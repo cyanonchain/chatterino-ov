@@ -3,6 +3,10 @@
 #include "singletons/Settings.hpp"
 #include "util/StreamLink.hpp"
 
+#if defined(Q_OS_MACOS)
+#    include "widgets/dialogs/StreamPreviewMac.hpp"
+#endif
+
 #include <QEvent>
 #include <QHideEvent>
 #include <QLabel>
@@ -16,6 +20,10 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+
+#if defined(MOLTORINO_HAS_WEBVIEW2) || defined(Q_OS_MACOS)
+#    define MOLTORINO_HAS_PREVIEW_WEBVIEW 1
+#endif
 
 #ifdef MOLTORINO_HAS_WEBVIEW2
 #    include <windows.h>
@@ -31,6 +39,10 @@
 #    endif
 #    include <wrl.h>
 
+#    include <string>
+#endif
+
+#ifdef MOLTORINO_HAS_PREVIEW_WEBVIEW
 #    include <QDir>
 #    include <QFile>
 #    include <QHostAddress>
@@ -40,8 +52,6 @@
 #    include <QTcpServer>
 #    include <QTcpSocket>
 #    include <QTemporaryDir>
-
-#    include <string>
 #endif
 
 namespace chatterino {
@@ -147,7 +157,9 @@ private:
     std::wstring arguments_;
     std::wstring language_;
 };
+#endif
 
+#ifdef MOLTORINO_HAS_PREVIEW_WEBVIEW
 QString mpegtsPreviewPage()
 {
     return QStringLiteral(
@@ -486,7 +498,7 @@ private:
     int dragStartHeight_ = 0;
 };
 
-#ifdef MOLTORINO_HAS_WEBVIEW2
+#ifdef MOLTORINO_HAS_PREVIEW_WEBVIEW
 struct StreamPreviewWidget::Playback {
     QTemporaryDir hostDirectory;
     QProcess *streamlinkProcess = nullptr;
@@ -494,8 +506,12 @@ struct StreamPreviewWidget::Playback {
     QString pageUrl;
     bool useVirtualHost = false;
     bool injectTwitchAdScript = false;
+#    ifdef MOLTORINO_HAS_WEBVIEW2
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller;
     Microsoft::WRL::ComPtr<ICoreWebView2> webView;
+#    elif defined(Q_OS_MACOS)
+    void *macPreview = nullptr;
+#    endif
 };
 #else
 struct StreamPreviewWidget::Playback {
@@ -643,6 +659,13 @@ void StreamPreviewWidget::resizePlayback()
     }
     this->playback_->controller->put_Bounds(bounds);
     this->playback_->controller->NotifyParentWindowPositionChanged();
+#elif defined(Q_OS_MACOS)
+    if (this->playback_ == nullptr || this->playback_->macPreview == nullptr ||
+        this->surface_ == nullptr)
+    {
+        return;
+    }
+    resizeMacStreamPreview(this->playback_->macPreview, this->surface_);
 #else
     Q_UNUSED(this);
 #endif
@@ -686,7 +709,7 @@ void StreamPreviewWidget::detachGeometryWatchers()
 
 void StreamPreviewWidget::closePlayback()
 {
-#ifdef MOLTORINO_HAS_WEBVIEW2
+#ifdef MOLTORINO_HAS_PREVIEW_WEBVIEW
     if (this->playback_ != nullptr)
     {
         delete this->playback_->relay;
@@ -698,20 +721,30 @@ void StreamPreviewWidget::closePlayback()
             delete this->playback_->streamlinkProcess;
             this->playback_->streamlinkProcess = nullptr;
         }
+#    ifdef MOLTORINO_HAS_WEBVIEW2
         if (this->playback_->controller)
         {
             this->playback_->controller->Close();
             this->playback_->controller.Reset();
             this->playback_->webView.Reset();
         }
+#    elif defined(Q_OS_MACOS)
+        if (this->playback_->macPreview != nullptr)
+        {
+            closeMacStreamPreview(this->playback_->macPreview);
+            this->playback_->macPreview = nullptr;
+        }
+#    endif
     }
     delete this->playback_;
     this->playback_ = nullptr;
+#    ifdef MOLTORINO_HAS_WEBVIEW2
     if (this->comInitialized_)
     {
         CoUninitialize();
         this->comInitialized_ = false;
     }
+#    endif
 #endif
 }
 
@@ -724,9 +757,9 @@ void StreamPreviewWidget::startPlayback()
     this->playbackStarted_ = true;
     const auto generation = ++this->resolveGeneration_;
 
-#ifndef MOLTORINO_HAS_WEBVIEW2
+#ifndef MOLTORINO_HAS_PREVIEW_WEBVIEW
     this->showStatus(QStringLiteral(
-        "Live preview needs Microsoft Edge WebView2 on Windows."));
+        "Live preview is not available on this platform."));
     return;
 #else
     const auto player = getSettings()->previewPlayer.getValue().trimmed().toLower();
@@ -771,7 +804,7 @@ void StreamPreviewWidget::startPlayback()
 void StreamPreviewWidget::openStreamPlayer(QProcess *streamlinkProcess,
                                            const QString &localUrl)
 {
-#ifndef MOLTORINO_HAS_WEBVIEW2
+#ifndef MOLTORINO_HAS_PREVIEW_WEBVIEW
     Q_UNUSED(streamlinkProcess);
     Q_UNUSED(localUrl);
 #else
@@ -792,6 +825,7 @@ void StreamPreviewWidget::openStreamPlayer(QProcess *streamlinkProcess,
         this->playbackStarted_ = true;
     }
 
+#    ifdef MOLTORINO_HAS_WEBVIEW2
     const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     this->comInitialized_ = com == S_OK;
     if (FAILED(com))
@@ -801,6 +835,7 @@ void StreamPreviewWidget::openStreamPlayer(QProcess *streamlinkProcess,
         this->showStatus(QStringLiteral("Live preview could not start."));
         return;
     }
+#    endif
 
     const auto streamPort = QUrl(localUrl).port();
     this->playback_ = new Playback;
@@ -826,9 +861,9 @@ void StreamPreviewWidget::openStreamPlayer(QProcess *streamlinkProcess,
 
 void StreamPreviewWidget::openEmbedPlayer()
 {
-#ifndef MOLTORINO_HAS_WEBVIEW2
+#ifndef MOLTORINO_HAS_PREVIEW_WEBVIEW
     this->showStatus(QStringLiteral(
-        "Live preview needs Microsoft Edge WebView2 on Windows."));
+        "Live preview is not available on this platform."));
 #else
     if (this->playback_ != nullptr)
     {
@@ -836,6 +871,7 @@ void StreamPreviewWidget::openEmbedPlayer()
         this->playbackStarted_ = true;
     }
 
+#    ifdef MOLTORINO_HAS_WEBVIEW2
     const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     this->comInitialized_ = com == S_OK;
     if (FAILED(com))
@@ -843,6 +879,7 @@ void StreamPreviewWidget::openEmbedPlayer()
         this->showStatus(QStringLiteral("Live preview could not start."));
         return;
     }
+#    endif
 
     this->playback_ = new Playback;
     if (!this->playback_->hostDirectory.isValid())
@@ -858,9 +895,36 @@ void StreamPreviewWidget::openEmbedPlayer()
 
 void StreamPreviewWidget::showWebView()
 {
-#ifndef MOLTORINO_HAS_WEBVIEW2
+#ifndef MOLTORINO_HAS_PREVIEW_WEBVIEW
     this->showStatus(QStringLiteral(
-        "Live preview needs Microsoft Edge WebView2 on Windows."));
+        "Live preview is not available on this platform."));
+#elif defined(Q_OS_MACOS)
+    if (this->playback_ == nullptr)
+    {
+        this->showStatus(QStringLiteral("Live preview could not start."));
+        return;
+    }
+
+    QPointer<StreamPreviewWidget> self(this);
+    const auto script = this->playback_->injectTwitchAdScript
+                            ? loadTwitchAdScript()
+                            : QString();
+    this->playback_->macPreview = createMacStreamPreview(
+        this->surface_, script, [self](const QString &error) {
+            if (self)
+            {
+                self->showStatus(error);
+            }
+        });
+    if (this->playback_->macPreview == nullptr)
+    {
+        this->showStatus(QStringLiteral("Live preview could not open."));
+        return;
+    }
+    this->status_->hide();
+    this->resizePlayback();
+    navigateMacStreamPreview(this->playback_->macPreview,
+                             this->playback_->pageUrl);
 #else
     if (this->playback_ == nullptr)
     {

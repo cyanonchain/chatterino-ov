@@ -1222,7 +1222,13 @@ if (APPLE)
     list(APPEND SOURCE_FILES "${MACOS_BUNDLE_ICON_FILE}")
     set_source_files_properties(${MACOS_BUNDLE_ICON_FILE} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
 
-    list(APPEND SOURCE_FILES util/MacOsHelpers.mm)
+    list(APPEND SOURCE_FILES
+        util/MacOsHelpers.mm
+        widgets/dialogs/StreamPreviewMac.mm
+        widgets/dialogs/StreamPreviewMac.hpp
+    )
+    set_source_files_properties(widgets/dialogs/StreamPreviewMac.mm
+        PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 endif ()
 
 if(MOLTORINO_YOUTUBE_ACCOUNTS OR MOLTORINO_TIKTOK_ACCOUNTS)
@@ -1322,6 +1328,16 @@ target_link_libraries(${LIBRARY_PROJECT} PRIVATE moltorino-tiktok-login)
 if(TARGET MoltorinoWebView2)
     target_compile_definitions(${LIBRARY_PROJECT} PRIVATE MOLTORINO_HAS_WEBVIEW2=1)
     target_link_libraries(${LIBRARY_PROJECT} PUBLIC MoltorinoWebView2)
+endif()
+if(APPLE)
+    set_target_properties(${LIBRARY_PROJECT} PROPERTIES
+        OBJCXX_STANDARD ${CMAKE_CXX_STANDARD}
+        OBJCXX_STANDARD_REQUIRED ON
+    )
+    target_link_libraries(${LIBRARY_PROJECT} PRIVATE
+        "-framework Cocoa"
+        "-framework WebKit"
+    )
 endif()
 
 if(TARGET Velopack::Velopack)
@@ -1851,6 +1867,7 @@ if (APPLE AND BUILD_APP)
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
         MACOSX_BUNDLE_ICON_FILE moltorino.icns
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/MacOSXBundleInfo.plist.in"
         )
 endif ()
 

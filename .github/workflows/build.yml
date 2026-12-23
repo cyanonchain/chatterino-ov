@@ -298,7 +298,7 @@ jobs:
               -DCHATTERINO_NIGHTLY_BUILD="${{ steps.build-type.outputs.NIGHTLY_BUILD }}" `
               -DCHATTERINO_SPELLCHECK=On `
               -DMOLTORINO_VELOPACK=On `
-              -DMOLTORINO_WINDOWS_APP_ID=${{ env.C2_ARCH == 'arm' && 'Moltorino.SourceBuild' || 'OVTV.ChatterinoOV' }} `
+              -DMOLTORINO_WINDOWS_APP_ID=OVTV.ChatterinoOV `
               ..
           cmake --build . --parallel 4
 

@@ -129,7 +129,7 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationDomain("chatterino.com");
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
 
-    QGuiApplication::setDesktopFileName("com.moltobenne.moltorino");
+    QGuiApplication::setDesktopFileName("OVTV.ChatterinoOV");
 #endif
 #ifdef Q_OS_WIN
     SetCurrentProcessExplicitAppUserModelID(
